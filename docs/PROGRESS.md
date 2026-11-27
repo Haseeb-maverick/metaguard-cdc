@@ -162,3 +162,71 @@ so at system level the right config is `reset: {synchronized: true}`.
 
 Tests: `31 passed, 1 skipped` (new `test_paths_with_spaces`). Bench (no formal):
 69 TP / 0 FP / 0 FN.
+
+## Step 3b — The user's UART and FIR as two-clock designs (2026-11-27)
+
+Sources (unchanged; copied byte-for-byte, md5 checked):
+`UART_QuestaSim OELFINAL/UART_QuestaSim/rtl/{baud_gen,uart_tx,uart_rx}.sv` and
+`fir_project/rtl/fir_filter.v`. Both originals are single-clock, so new tops were written:
+`examples/uart_2clk/uart_2clk.sv` (system clock + 14.7456 MHz baud clock, async RX line,
+toggle handshakes, per-domain reset synchronizers) and `examples/fir_2clk/fir_2clk.v`
+(ADC clock -> MetaGuard's Gray async FIFO -> DSP clock -> fir_filter). See each folder's
+README.
+
+### Config review (`metaguard init`)
+Both generated configs were correct and needed no edits: two unrelated clock groups, raw
+reset `synchronized: false` (it is synchronized inside), and every input in the right
+domain. For the UART this relies on the Step 3a `init` fix (`rx_serial_in: async`).
+
+### `metaguard analyze <files> -t <top> -c metaguard.yaml --formal --sva --show-info`
+| Design | Findings | Safe structures | Formal |
+|---|---|---|---|
+| uart_2clk | 0 | 9: SYNC_OK x5 (RX line, tx_req, tx_ack, rx_tog, err_tog), MUX_SYNC x2 (tx_hold->tx_byte, rx_hold->rx_data), RESET_SYNC_OK x2 | no multi-bit buses |
+| fir_2clk | 0 open (2 MULTIBIT_SYNC waived by proof) | 10: FIFO_SYNC, SYNC_OK x2, RESET_SYNC_OK x5 (one is rdy_q, see below), GRAY_VERIFIED x2 | both pointers PROVEN (ABC PDR, unbounded) |
+
+Every structure was checked against the RTL (listed in each `expected.yaml`). Verdicts:
+- **No false positives, no CDC misses found** in either design.
+- **MetaGuard limitation (INFO only):** `rdy_q` in fir_2clk (a 2-flop ready delay line,
+  constant D + async reset) is labelled RESET_SYNC_OK; it is structurally identical to a
+  reset synchronizer. Not changed: requiring the output to drive reset pins would also
+  misclassify real reset synchronizers whose output leaves the block.
+- **SVA generator limitation:** the two CDC_HOLD checks for the UART MUX_SYNC captures were not
+  generated because their enable is an expression (`req_s ^ req_d`), not a named signal.
+- **Reviewed, safe:** arst_n is synchronized twice into clk_dsp (FIFO read side and FIR);
+  the releases may differ by 1 cycle, but a sample needs >= 3 cycles to reach the read side.
+
+### Real design bug found (in my fir_2clk top, by the testbench, not by MetaGuard)
+First Questa run of `tb_fir_2clk.sv`:
+```
+# mismatch at 7: got 12155 expected 5356
+# mismatch at 8: got 19533 expected 12155
+# TEST FAILED: errors=299 sent=300 got=299 overflow=0
+```
+Output n equalled model n+1, and 299 of 300 samples arrived, so sample 0 was lost. Cause:
+the testbench offered samples as soon as `arst_n` rose, while the FIFO write side was
+still held by its internal reset synchronizer (`async_fifo.v:17-21`). The write went into
+`mem[0]`, `wbin` stayed 0, and the next sample overwrote it. Nothing flagged it. Fix in
+`fir_2clk.v`: an `adc_ready` output that rises 2 clk_adc cycles after the ADC reset
+synchronizer (both synchronizers release within 1 cycle of each other); samples offered
+while not ready set `overflow`. **MetaGuard limitation:** no rule for "input accepted before
+the synchronized reset released" (reset sequencing).
+
+### Simulation (Questa RTL + generated SVA bind, `scripts/questa_sva.sh`)
+| Design | Testbench result | Assertions (fail / pass) |
+|---|---|---|
+| uart_2clk | TEST PASSED (tx 12 bytes, rx 12 bytes) | CDC_STABLE x5: 0 failures; tx_req/tx_ack/rx_tog 12 passes each, rx_serial_in 64, err_tog 0 (no errors sent) |
+| fir_2clk (after fix) | TEST PASSED (300 samples), bit-exact vs model | CDC_GRAY r2w 0/2648, w2r 0/659 |
+
+### Metastability injection, `metaguard sim ... --seeds 20 --sim {iverilog,questa}`
+| Design | Injectors | iverilog | questa |
+|---|---|---|---|
+| uart_2clk | 5 | baseline PASS; ROBUST: all 20 injected seeds pass | baseline PASS; ROBUST: all 20 injected seeds pass |
+| fir_2clk | 10 | baseline PASS; ROBUST: all 20 injected seeds pass | baseline PASS; ROBUST: all 20 injected seeds pass |
+
+### Tests / bench after Step 3
+- `python -m pytest -q` -> `33 passed, 1 skipped` (the per-example tests now include both designs).
+- `metaguard bench generate && evaluate` (no formal): **57 cases (was 47), 77 TP / 0 FP / 0 FN**
+  (was 69). The UART and FIR add 2 hand-written cases + 8 RAW_RESET mutants. They add no
+  synchronizer mutants: the mutators only use 2-stage chains (removing a stage from my 3-stage
+  toggle synchronizers would still leave a valid synchronizer), and the other chains are an
+  input or Gray buses.

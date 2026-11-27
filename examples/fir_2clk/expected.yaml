@@ -1,0 +1,18 @@
+# Ground truth, reviewed by hand (2026-11-27). MetaGuard reports 0 findings (2 Gray-pointer
+# MULTIBIT_SYNC warnings, waived automatically by the formal proof). Recognised structures:
+#   FIFO_SYNC     u_fifo.mem -> x_r (pointers synchronized both ways)
+#   SYNC_OK       u_fifo.u_w2r / u_fifo.u_r2w (Gray pointers, formally PROVEN)
+#   RESET_SYNC_OK u_rs_adc, u_rs_dsp, u_fifo.u_wrs, u_fifo.u_rrs
+#   RESET_SYNC_OK rdy_q  <- misclassified: a ready delay line with the same structure as a
+#                 reset synchronizer (constant D, async reset). Harmless INFO; known limitation.
+# Reviewed, not a CDC bug: arst_n is synchronized twice into clk_dsp (u_fifo.u_rrs and
+# u_rs_dsp), so they may release one cycle apart. Safe: the first sample needs the write side
+# out of reset + a pointer update + 2 clk_dsp synchronizer stages before the read side sees it.
+# Real bug found by the testbench (not by a MetaGuard rule), fixed in fir_2clk.v: samples
+# offered before the FIFO write-side reset synchronizer released were silently dropped.
+top: fir_2clk
+files: [async_fifo.v, fir_filter.v, fir_2clk.v]
+config: metaguard.yaml
+expected: []
+allowed:   # Gray pointers: a warning until formal proves them, then waived
+  - {rule: MULTIBIT_SYNC, dst: [u_fifo.u_r2w.meta, u_fifo.u_w2r.meta]}

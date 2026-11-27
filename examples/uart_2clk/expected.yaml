@@ -1,0 +1,16 @@
+# Ground truth, reviewed by hand (2026-11-27). MetaGuard reports 0 findings; the 9
+# recognised structures were each checked against the RTL:
+#   SYNC_OK       rx_serial_in -> u_rx.rx_meta -> u_rx.rx_s   (uart_rx.sv:60-68)
+#   SYNC_OK       tx_req  -> req_m -> req_s (-> req_d edge)    (uart_2clk.sv:83-93)
+#   SYNC_OK       tx_ack  -> ack_m -> ack_s (-> ack_d edge)    (uart_2clk.sv:120-131)
+#   SYNC_OK       rx_tog  -> rxt_m -> rxt_s (-> rxt_d edge)
+#   SYNC_OK       err_tog -> err_m -> err_s (-> err_d edge)
+#   MUX_SYNC      tx_hold -> tx_byte, enabled by req_s ^ req_d; tx_hold only changes
+#                 when !tx_busy, i.e. after the ack toggle came back
+#   MUX_SYNC      rx_hold -> rx_data, enabled by rxt_s ^ rxt_d; rx_hold changes once
+#                 per received byte (~87 us), clk captures within 3 clk cycles
+#   RESET_SYNC_OK u_rs_c (clk), u_rs_b (bclk)
+top: uart_2clk
+files: [baud_gen.sv, uart_tx.sv, uart_rx.sv, uart_2clk.sv]
+config: metaguard.yaml
+expected: []
