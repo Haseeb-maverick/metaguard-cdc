@@ -50,7 +50,7 @@ metaguard analyze examples/async_fifo/async_fifo.v -t async_fifo \
 
 # 4. metastability-injection simulation with YOUR testbench
 metaguard sim examples/reconvergence/reconv.v -t reconv -c examples/reconvergence/metaguard.yaml \
-    --tb examples/reconvergence/tb_reconv.v --seeds 20 -o out_sim
+    --tb examples/reconvergence/tb_reconv.v --seeds 20 -o out_sim   # --sim iverilog|verilator|questa
 #   -> baseline PASS; METASTABILITY_SENSITIVE: k/20 injected seeds fail
 
 # 5. LLM explanations (optional) with automatic fix validation
@@ -164,8 +164,13 @@ Questa CDC) and to add designs written by other people.
 - No SDC import. Clock relationships come from the YAML file.
 - SystemVerilog support is limited by Yosys's `read_verilog -sv`. Use `--frontend slang` for
   interfaces and packages.
-- The SVA bind file is tested with Verilator. Questa should work but is untested here:
-  `vlog -sv rtl.v top_cdc_checks.sv tb.sv; vsim -c tb -do "run -all"`.
+- The SVA bind file is tested with Questa Sim 2024.1 (and Verilator). In Questa the bind
+  lives in a wrapper module, which must be given to vsim as a second top, otherwise no
+  assertion is elaborated:
+  `vlog -sv rtl.v top_cdc_checks.sv tb.sv; vsim -c tb mg_cdc_bind_<top> -do "run -all"`.
+- `CDC_STABLE` samples the source on the destination clock. A source change that comes and
+  goes entirely between two destination edges is invisible to it (on the fast-pulse test it
+  fired 11 times while 60 of 100 pulses were lost).
 - Formal checks are skipped for buses driven straight from primary inputs.
 - The netlist is elaborated with fixed parameters (`-P`), so testbenches used with
   `inject`/`sim` must not override them.

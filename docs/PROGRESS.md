@@ -58,3 +58,73 @@ Git: the folder was not a repository. `git init -b main` + initial commit `dcb65
   `sudo apt install -y help2man perl flex bison libfl-dev zlib1g-dev ccache autoconf && git clone https://github.com/verilator/verilator && cd verilator && git checkout stable && autoconf && ./configure && make -j$(nproc) && sudo make install`,
   or use WSL `Ubuntu` (24.04, apt verilator 5.020). Until then the one Verilator test skips.
 - No Vivado: Step 4 will use Quartus Prime Lite 17.1.
+
+## Step 2 — Questa validation of the generated SVA (2026-11-27)
+
+Script: `scripts/questa_sva.sh <workdir> "<tops>" <files...>` runs
+`vlib work; vlog -sv -quiet <files>; vsim -c -quiet -voptargs=+acc -assertdebug -onfinish stop <tops> -do "run -all; assertion report -recursive /*; quit -f"`.
+SVA files come from `metaguard analyze <rtl> -t <top> -c <cfg> -o <dir> --sva`.
+
+### Bug found: the bind was silently ignored by Questa
+First run with v0.1's `sva.py` (pulse_sync, fast testbench): the testbench printed
+`TEST FAILED: sent 100 received 40` but **no assertion fired**, and
+`assertion report` said `(vsim-4075) No assertions found in "/*"`. Compiling the bind file
+alone gave the cause:
+```
+** Warning: (vlog-2650) 'bind' found in compilation unit scope. Please use -mfcu -cuname to ensure that 'bind' gets elaborated.
+```
+A `bind` at `$unit` scope is legal SV (and works in Verilator), but Questa's default
+separate-compilation mode drops it. The README's suggested Questa command had the same
+problem. **Verdict: MetaGuard bug.**
+
+Fix (`metaguard/sva.py`): under `` `ifdef QUESTA `` (predefined by Questa's vlog) or
+`+define+MG_BIND_MODULE`, the bind is wrapped in `module mg_cdc_bind_<top>`, which is
+passed to vsim as a second top (`vsim tb mg_cdc_bind_<top>`). Other simulators still get
+the `$unit` bind unchanged. The file header explains this.
+
+### Results after the fix (Questa Sim 2024.1)
+`assertion report` columns: Failure / Pass / Vacuous / Disable / Attempt.
+
+| Design + testbench | Testbench | MetaGuard assertion | Fail | Pass | Expected |
+|---|---|---|---|---|---|
+| pulse_sync + tb_pulse_sync.v | TEST PASSED (100 pulses) | CDC_STABLE_0_tog_a | 0 | 100 | no fire ✔ |
+| pulse_sync + tb_pulse_sync_fast.v (new, pulses 1 cycle apart) | TEST FAILED: sent 100 received 40 | CDC_STABLE_0_tog_a | 11 | 29 | fires ✔ |
+| async_fifo + tb_async_fifo.v | TEST PASSED (400 words) | CDC_GRAY_0_u_r2w_meta | 0 | 15869 | no fire ✔ |
+| | | CDC_GRAY_1_u_w2r_meta | 0 | 24384 | |
+| async_fifo_binary + tb_async_fifo_binary.v (random traffic) | TEST PASSED (400 words) | CDC_GRAY_0_u_r2w_meta | 200 | 15669 | fires ✔ |
+| | | CDC_GRAY_1_u_w2r_meta | 200 | 24184 | |
+
+Notes:
+- The binary FIFO's zero-delay scoreboard passes, so only the assertion exposes the bug.
+  200 = half of the 400 binary increments of a 5-bit pointer (every odd->even step flips
+  >= 2 bits).
+- Without `-voptargs=+acc`, Questa reports pass counts of 1 (vsim-8492, assertdebug has no
+  accessible objects); with it, the counts above.
+- **Limitation found:** CDC_STABLE samples on the destination clock, so a source toggle that
+  comes and goes between two destination edges is invisible. It fired 11 times while 60
+  pulses were lost. Documented in the README.
+
+### `metaguard sim --sim questa`
+New backend in `metaguard/sim.py`: `vlib mg_work`, `vlog -sv -work mg_work`,
+`vsim -c -quiet -onfinish exit -lib mg_work <tops> +mg_seed=N|+mg_meta_off -do "run -all; quit -f"`.
+`** Error` / `** Fatal` were added to the default fail regex. A first version passed
+`-lib C:/...`; vopt mis-parsed the drive colon (`vopt-2253 No module name found`), so the
+library is now relative to the run directory.
+
+`metaguard sim <rtl> -t <top> -c <cfg> --tb <tb> --seeds 20 --sim {questa,iverilog} -o <dir>`:
+
+| Example | iverilog | questa |
+|---|---|---|
+| reconvergence | baseline PASS; METASTABILITY_SENSITIVE: 20/20 injected seeds fail | baseline PASS; METASTABILITY_SENSITIVE: 20/20 injected seeds fail |
+| async_fifo | baseline PASS; ROBUST: all 20 injected seeds pass | baseline PASS; ROBUST: all 20 injected seeds pass |
+| pulse_sync | baseline PASS; ROBUST: all 20 injected seeds pass | baseline PASS; ROBUST: all 20 injected seeds pass |
+
+### Tests / bench after Step 2
+- `python -m pytest -q -rs` -> `30 passed, 1 skipped` (new: `test_sva_bind_questa`,
+  `test_metastability_injection_questa`, skipped when `vsim` is not on PATH; the skip is
+  still Verilator).
+- `metaguard bench generate/evaluate` (no formal) -> 69 TP / 0 FP / 0 FN, unchanged.
+
+### Open
+- The Verilator SVA test could not be re-run here (no Verilator). The `$unit` bind path it
+  uses is unchanged except for the surrounding `` `ifdef ``.

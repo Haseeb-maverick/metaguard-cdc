@@ -200,7 +200,7 @@ def main(argv=None) -> int:
     p.add_argument("--tb", action="append", required=True, help="testbench file (repeatable)")
     p.add_argument("--tb-top", default="tb")
     p.add_argument("--seeds", type=int, default=20)
-    p.add_argument("--sim", choices=["iverilog", "verilator"], default="iverilog")
+    p.add_argument("--sim", choices=["iverilog", "verilator", "questa"], default="iverilog")
     p.add_argument("--pass-regex", default=r"TEST PASSED")
     p.add_argument("--timeout", type=int, default=600)
     p.set_defaults(fn=cmd_sim)

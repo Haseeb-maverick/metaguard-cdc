@@ -25,6 +25,7 @@ HAVE_SBY = shutil.which("sby") is not None and any(
     shutil.which(s) for s in ("yices-smt2", "boolector", "bitwuzla", "z3"))
 HAVE_IVERILOG = shutil.which("iverilog") is not None
 HAVE_VERILATOR = shutil.which("verilator") is not None
+HAVE_QUESTA = all(shutil.which(t) for t in ("vlib", "vlog", "vsim"))
 
 
 def run_case(name):
@@ -236,6 +237,55 @@ def test_sva_bind_compiles_and_fires(tmp_path):
         outs[name] = p.stdout + p.stderr
     assert "TEST PASSED" in outs["slow"] and "CDC_STABLE" not in outs["slow"]
     assert "CDC_STABLE" in outs["fast"]
+
+
+def _questa_run(work, tops, files):
+    """vlib/vlog/vsim -c in `work`; returns the transcript."""
+    work.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["vlib", "work"], cwd=work, check=True, capture_output=True)
+    subprocess.run(["vlog", "-sv", "-quiet"] + [str(f) for f in files], cwd=work, check=True,
+                   capture_output=True)
+    p = subprocess.run(["vsim", "-c", "-quiet", "-onfinish", "exit"] + tops +
+                       ["-do", "run -all; quit -f"], cwd=work, capture_output=True, text=True)
+    return p.stdout + p.stderr
+
+
+@pytest.mark.skipif(not HAVE_QUESTA, reason="Questa (vsim) not installed")
+def test_sva_bind_questa(tmp_path):
+    """The bind must really elaborate in Questa (a compilation-unit bind is silently
+    dropped there), stay quiet on a correct run and fire on too-fast pulses / binary pointers."""
+    from metaguard.sva import generate, bind_module_name
+    _, res = run_case("pulse_sync")
+    sv = tmp_path / "chk.sv"
+    assert generate(res, str(sv)) == 1
+    tops = ["tb", bind_module_name("pulse_sync")]
+    rtl = EX / "pulse_sync" / "pulse_sync.v"
+    slow = _questa_run(tmp_path / "slow", tops, [rtl, sv, EX / "pulse_sync" / "tb_pulse_sync.v"])
+    fast = _questa_run(tmp_path / "fast", tops, [rtl, sv, EX / "pulse_sync" / "tb_pulse_sync_fast.v"])
+    assert "TEST PASSED" in slow and "MetaGuard CDC_STABLE" not in slow, slow[-2000:]
+    assert "MetaGuard CDC_STABLE" in fast, fast[-2000:]
+    for name, fires in (("async_fifo", False), ("async_fifo_binary", True)):
+        _, r = run_case(name)
+        chk = tmp_path / f"{name}.sv"
+        assert generate(r, str(chk)) == 2
+        out = _questa_run(tmp_path / name, ["tb", bind_module_name(name)],
+                          [EX / name / f"{name}.v", chk, EX / name / f"tb_{name}.v"])
+        assert "TEST PASSED" in out, out[-2000:]
+        assert ("MetaGuard CDC_GRAY" in out) == fires, out[-2000:]
+
+
+@pytest.mark.skipif(not (HAVE_QUESTA and HAVE_IVERILOG), reason="Questa (vsim) not installed")
+def test_metastability_injection_questa(tmp_path):
+    from metaguard.metainject import inject
+    from metaguard.sim import campaign
+    for name, tb, sensitive in (("reconvergence", "tb_reconv.v", True),
+                                ("pulse_sync", "tb_pulse_sync.v", False)):
+        _, res = run_case(name)
+        info = inject(res, str(tmp_path / f"{name}_meta.v"))
+        r = campaign([str(EX / name / tb)], info["netlist"], info["library"], seeds=3,
+                     sim="questa", outdir=str(tmp_path / f"sim_{name}"))
+        assert r["baseline"] == "PASS", r["runs"][0]["log_tail"]
+        assert bool(r["failing_seeds"]) == sensitive, r["conclusion"]
 
 
 @pytest.mark.skipif(not HAVE_IVERILOG, reason="iverilog not installed")
