@@ -138,11 +138,28 @@ def cmd_init(args) -> int:
     lines += [f"  {c}: {{group: {c.upper()}}}" for c in clocks] or ["  {}"]
     lines.append("resets:   # set synchronized: true if the reset is synchronized outside this block")
     lines += [f"  {r}: {{synchronized: false}}" for r in sorted(resets)] or ["  {}"]
+    # an input captured straight into a flop that feeds only a same-domain flop, D to Q,
+    # is a 2-flop synchronizer: the designer treats that input as asynchronous
+    sync_like = {}
+    for f in nl.flops.values():
+        if len(f.d) != 1 or an.dom_group(f.uid) is None:
+            continue
+        src = nl.direct_source(f.d[0])
+        if not (src and src.startswith("in:")):
+            continue
+        loads = nl.fanout(f.q)
+        if loads and all(pin == "D" and w in nl.flops and an.dom_group(w) == an.dom_group(f.uid)
+                         and len(nl.flops[w].d) == 1 and nl.direct_source(nl.flops[w].d[0]) == f.uid
+                         for w, pin in loads):
+            sync_like.setdefault(src[3:].split("[")[0], f.name)
     lines.append("inputs:   # the clock each input is synchronous to, or 'async'")
     for port, doms in sorted(feeds.items()):
         if port in clocks or port in resets:
             continue
-        if len(doms) == 1:
+        if port in sync_like:
+            lines.append(f"  {port}: async   # feeds 2-flop chain starting at '{sync_like[port]}'; "
+                         f"confirm it is asynchronous")
+        elif len(doms) == 1:
             lines.append(f"  {port}: {sorted(doms)[0]}")
         else:
             lines.append(f"  {port}: async   # TODO: feeds {sorted(doms)}")

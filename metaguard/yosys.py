@@ -41,6 +41,14 @@ def workdir(prefix: str = "metaguard_") -> str:
     return tempfile.mkdtemp(prefix=prefix)
 
 
+def ys_path(path: str) -> str:
+    """Absolute path as a quoted Yosys-script token (paths may contain spaces)."""
+    p = os.path.abspath(path).replace("\\", "/")
+    if '"' in p:
+        raise YosysError(f"path contains a double quote: {path!r}")
+    return f'"{p}"'
+
+
 def run_yosys_script(script: str, cwd: Optional[str] = None, timeout: int = 900) -> str:
     exe = find_yosys()
     d = workdir("ys_")
@@ -60,16 +68,17 @@ def run_yosys_script(script: str, cwd: Optional[str] = None, timeout: int = 900)
 
 def _read_cmds(files: Iterable[str], defines: Iterable[str], incdirs: Iterable[str],
                frontend: str) -> list[str]:
-    flags = " ".join([f"-D{d}" for d in defines] + [f"-I{os.path.abspath(i)}" for i in incdirs])
+    incs = [f"-I {ys_path(i)}" for i in incdirs]   # a quoted "-I..." is not seen as an option
+    flags = " ".join([f"-D{d}" for d in defines] + incs)
     cmds = []
     for f in files:
         path = os.path.abspath(f)
         if not os.path.exists(path):
             raise YosysError(f"RTL file not found: {f}")
         if frontend == "slang":
-            cmds.append(f"read_slang {flags} {path}")
+            cmds.append(f"read_slang {flags} {ys_path(path)}")
         else:
-            cmds.append(f"read_verilog -sv {flags} {path}")
+            cmds.append(f"read_verilog -sv {flags} {ys_path(path)}")
     return cmds
 
 
@@ -107,7 +116,7 @@ def elaborate(files: Iterable[str], top: str, defines: Iterable[str] = (),
         "opt_clean",
         "memory -nomap",
         "opt_clean",
-        f"write_json {out}",
+        f"write_json {ys_path(out)}",
     ]) + "\n"
     run_yosys_script(script)
     with open(out) as fh:

@@ -33,7 +33,7 @@ import yaml
 
 from .api import analyze, regroup
 from .config import Config
-from .yosys import run_yosys_script
+from .yosys import run_yosys_script, ys_path
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 OPERATORS = ["REMOVE_STAGE", "ADD_COMB", "TAP_STAGE1", "DUP_SYNC", "RAW_RESET"]
@@ -129,8 +129,8 @@ def _write_verilog(module: dict, top: str, out_v: str) -> None:
     js = out_v + ".json"
     with open(js, "w") as fh:
         json.dump({"creator": "metaguard-bench", "modules": {top: module}}, fh)
-    run_yosys_script(f"read_json {os.path.abspath(js)}\nopt_clean\n"
-                     f"write_verilog -noattr {os.path.abspath(out_v)}\n")
+    run_yosys_script(f"read_json {ys_path(js)}\nopt_clean\n"
+                     f"write_verilog -noattr {ys_path(out_v)}\n")
     os.unlink(js)
 
 

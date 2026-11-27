@@ -19,7 +19,7 @@ import json
 import os
 from typing import List
 
-from .yosys import run_yosys_script
+from .yosys import run_yosys_script, ys_path
 
 LIB = r"""// MetaGuard metastability injector (simulation only)
 // y = d, or (randomly) the value d had at the previous active clock edge.
@@ -94,9 +94,9 @@ def inject(res, out_v: str, lib_path: str = None) -> dict:
     stub = out_v + ".stub.v"
     with open(stub, "w") as fh:
         fh.write(STUB)
-    run_yosys_script(f"read_verilog -lib {os.path.abspath(stub)}\n"
-                     f"read_json {os.path.abspath(js)}\n"
-                     f"write_verilog -noattr {os.path.abspath(out_v)}\n")
+    run_yosys_script(f"read_verilog -lib {ys_path(stub)}\n"
+                     f"read_json {ys_path(js)}\n"
+                     f"write_verilog -noattr {ys_path(out_v)}\n")
     os.unlink(js)
     os.unlink(stub)
     return {"netlist": out_v, "library": lib_path, "injectors": injected}

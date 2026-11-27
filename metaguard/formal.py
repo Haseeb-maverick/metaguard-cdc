@@ -30,7 +30,7 @@ import subprocess
 from typing import List, Optional
 
 from .analysis import Violation
-from .yosys import run_yosys_script, workdir
+from .yosys import run_yosys_script, workdir, ys_path
 
 
 def _vid(name: str) -> str:
@@ -68,8 +68,8 @@ def netlist_to_verilog(res, out_v: str) -> None:
     with open(js, "w") as fh:
         json.dump({"creator": "metaguard", "modules": {res.top: res.netlist.module}}, fh)
     # -norename keeps tool-generated net names, so the checker can reference them
-    run_yosys_script(f"read_json {os.path.abspath(js)}\n"
-                     f"write_verilog -noattr -norename {os.path.abspath(out_v)}\n")
+    run_yosys_script(f"read_json {ys_path(js)}\n"
+                     f"write_verilog -noattr -norename {ys_path(out_v)}\n")
 
 
 def _reset_info(res, flop_uids: List[str]):
@@ -167,6 +167,17 @@ def _inject(verilog: str, top: str, checker: str) -> str:
     return verilog[:end] + checker + "\n" + verilog[end:]
 
 
+def _sby_file_entry(design_v: str, dirpath: str) -> str:
+    """[files] line. sby splits it on whitespace (two tokens = 'dest src'), so a path with a
+    space must be given relative to the .sby file's directory."""
+    if os.path.dirname(os.path.abspath(design_v)) == os.path.abspath(dirpath):
+        return os.path.basename(design_v)
+    path = os.path.abspath(design_v)
+    if any(c.isspace() for c in path):
+        raise RuntimeError(f"sby cannot take a path with spaces: {path}")
+    return path
+
+
 def _run_sby(dirpath: str, name: str, design_v: str, top: str, mode: str, depth: int,
              solver: str, timeout: int, engine: Optional[str] = None, tag: str = "") -> dict:
     sby = find_sby()
@@ -187,7 +198,7 @@ delete -output {top}/o:*
 opt_clean
 
 [files]
-{os.path.abspath(design_v)}
+{_sby_file_entry(design_v, dirpath)}
 """
     job = f"{name}_{mode}{tag}"
     sbyfile = os.path.join(dirpath, f"{job}.sby")
@@ -200,7 +211,11 @@ opt_clean
     except subprocess.TimeoutExpired:
         # kill sby *and* its solver processes (own process group)
         try:
-            os.killpg(proc.pid, signal.SIGKILL)
+            if hasattr(os, "killpg"):
+                os.killpg(proc.pid, signal.SIGKILL)
+            else:  # Windows has no process groups: kill the process tree
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                               capture_output=True)
         except ProcessLookupError:
             pass
         proc.communicate()

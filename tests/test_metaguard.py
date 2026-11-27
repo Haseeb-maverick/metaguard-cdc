@@ -351,6 +351,21 @@ def test_cli_analyze_and_init(tmp_path):
     assert p.returncode == 0
     cfg = yaml.safe_load(p.stdout)
     assert set(cfg["clocks"]) == {"cfg_clk", "core_clk", "io_clk"} and "por_n" in cfg["resets"]
+    # an input that feeds a 2-flop chain is proposed as async (matches the hand-written config)
+    assert cfg["inputs"]["io_irq_n"] == "async"
     p = subprocess.run([sys.executable, "-m", "metaguard.cli", "analyze", "nope.v", "-t", "x"],
                        capture_output=True, text=True, env=env)
     assert p.returncode == 2 and "error" in p.stderr
+
+
+def test_paths_with_spaces(tmp_path):
+    """RTL, include dirs and output paths may contain spaces (Windows user folders)."""
+    from metaguard.metainject import inject
+    src = ROOT / "tests" / "data" / "dir with space"
+    out = tmp_path / "out dir"
+    out.mkdir()
+    res = analyze([str(src / "pulse_sync.v")], "pulse_sync",
+                  Config.load(str(EX / "pulse_sync" / "metaguard.yaml")), incdirs=[str(src)])
+    assert any(v.rule == "SYNC_OK" for v in res.analysis.violations)
+    info = inject(res, str(out / "meta.v"))
+    assert os.path.exists(info["netlist"]) and len(info["injectors"]) == 1

@@ -128,3 +128,37 @@ library is now relative to the run directory.
 ### Open
 - The Verilator SVA test could not be re-run here (no Verilator). The `$unit` bind path it
   uses is unchanged except for the surrounding `` `ifdef ``.
+
+## Step 3a — Bugs found while pointing MetaGuard at the user's designs (2026-11-27)
+
+The user's UART lives in `Downloads/UART_QuestaSim OELFINAL/...` (spaces in the path).
+
+1. **Paths with spaces broke every Yosys call** (MetaGuard bug).
+   `metaguard init ".../UART_QuestaSim OELFINAL/.../baud_gen.sv" ...` ->
+   ``ERROR: File `C:\Users\<user>\Downloads\UART_QuestaSim' not found or is a directory``.
+   Paths were pasted unquoted into the Yosys script. Fix: `yosys.ys_path()` quotes every path
+   (read_verilog/read_slang/read_json/write_json/write_verilog in yosys.py, bench.py,
+   formal.py, metainject.py); include dirs use `-I "<dir>"` (a quoted `"-I<dir>"` token is
+   not recognised as an option, which the new test caught). sby `[files]` splits on
+   whitespace, so the design file is given relative to the .sby directory.
+   Check: `metaguard analyze examples/async_fifo/... -o "<scratch>/formal with space" --formal`
+   -> `[('gray:u_r2w.meta', 'PROVEN'), ('gray:u_w2r.meta', 'PROVEN')]`.
+2. **`os.killpg` does not exist on Windows** (MetaGuard bug): a formal timeout would have
+   raised AttributeError. Now uses `taskkill /F /T` there.
+3. **`init` guessed `rx_serial_in: clk`** for the UART, although the RTL comment and its
+   2-flop synchronizer show it is asynchronous. `init` now proposes `async` for an input that
+   feeds a 2-flop chain (flop -> same-domain flop, D-to-Q, nothing else). On the repo's
+   examples this reproduces the hand-written configs (`soc_lite: io_irq_n: async`,
+   `cdc_bugs: ext_async: async`); a test asserts the soc_lite case.
+4. Line endings: some edits had turned LF files into CRLF (Python text mode on Windows);
+   all files are LF again and `.gitattributes` (`* text=auto eol=lf`) prevents a repeat.
+   `metaguard/sim.py` from the Step 2 commit is renormalised in this commit.
+
+Original single-clock UART (read in place, unchanged), `metaguard init` + `analyze`:
+19 ASYNC_RESET_UNSYNC warnings, all on the port `reset`. **Correct for the block on its own**:
+`uart_top` has no reset synchronizer. The user's board top
+(`DE10_UART/fpga_top.sv:43-61`) does synchronize the button (async assert, 2-flop release),
+so at system level the right config is `reset: {synchronized: true}`.
+
+Tests: `31 passed, 1 skipped` (new `test_paths_with_spaces`). Bench (no formal):
+69 TP / 0 FP / 0 FN.
