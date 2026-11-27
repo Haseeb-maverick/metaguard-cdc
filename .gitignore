@@ -5,3 +5,8 @@ __pycache__/
 metaguard_out/
 out*/
 cdc_bench/
+transcript
+*.wlf
+work/
+mg_work/
+modelsim.ini
