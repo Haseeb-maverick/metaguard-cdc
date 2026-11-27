@@ -1,0 +1,7 @@
+clocks:
+  wclk: {group: W}
+  rclk: {group: R}
+inputs:
+  winc: wclk
+  wdata: wclk
+  rinc: rclk

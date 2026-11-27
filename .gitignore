@@ -1,0 +1,7 @@
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.metaguard_tmp/
+metaguard_out/
+out*/
+cdc_bench/

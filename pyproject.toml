@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "metaguard"
+version = "0.1.0"
+description = "Open-source, AI-assisted clock-domain-crossing (CDC) and reset-domain-crossing (RDC) verification for Verilog/SystemVerilog"
+readme = "README.md"
+requires-python = ">=3.9"
+license = {text = "MIT"}
+authors = [{name = "MetaGuard contributors"}]
+keywords = ["CDC", "RDC", "clock domain crossing", "verification", "EDA", "Yosys", "formal", "FPGA", "ASIC"]
+dependencies = ["PyYAML>=5.4", "numpy>=1.21", "scikit-learn>=1.0"]
+
+[project.optional-dependencies]
+yosys = ["yowasp-yosys"]
+test = ["pytest>=7"]
+
+[project.scripts]
+metaguard = "metaguard.cli:main"
+
+[tool.setuptools]
+packages = ["metaguard"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,4 @@
+top: pulse_sync
+files: [pulse_sync.v]
+config: metaguard.yaml
+expected: []

@@ -1,0 +1,4 @@
+top: handshake
+files: [handshake.v]
+config: metaguard.yaml
+expected: []

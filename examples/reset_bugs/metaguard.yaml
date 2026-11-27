@@ -1,0 +1,2 @@
+clocks: {clk_a: {group: A}, clk_b: {group: B}}
+inputs: {din: clk_a}

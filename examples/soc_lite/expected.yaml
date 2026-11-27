@@ -1,0 +1,4 @@
+top: soc_lite
+files: [soc_lite.v]
+config: metaguard.yaml
+expected: []

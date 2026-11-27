@@ -1,0 +1,9 @@
+top: reset_bugs
+files: [reset_bugs.v]
+config: metaguard.yaml
+expected:
+  - {rule: RESET_DOMAIN_MISMATCH, dst: b_tmp}
+  - {rule: ASYNC_RESET_UNSYNC, dst: qc}
+  - {rule: ASYNC_RESET_UNSYNC, dst: qe}
+  - {rule: RESET_COMB, dst: qe}
+  - {rule: RDC_CROSSING, dst: qd}

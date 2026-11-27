@@ -1,0 +1,12 @@
+clocks:
+  cfg_clk:  {group: CFG}
+  core_clk: {group: CORE}
+  io_clk:   {group: IO}
+resets:
+  por_n: {synchronized: false}
+inputs:
+  cfg_we: cfg_clk
+  cfg_wdata: cfg_clk
+  cfg_sel: cfg_clk
+  core_event: core_clk
+  io_irq_n: async

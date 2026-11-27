@@ -1,0 +1,14 @@
+top: cdc_bugs
+files: [cdc_bugs.v]
+config: metaguard.yaml
+expected:
+  - {rule: NO_SYNC, dst: b_out0}
+  - {rule: COMB_BEFORE_SYNC, dst: c_s1}
+  - {rule: SYNC_FANOUT, dst: f_s1}
+  - {rule: RECONVERGENCE, dst: b_out2}
+  - {rule: SYNC_DIVERGENCE, dst: [d1_s1, d2_s1]}
+  - {rule: RECONVERGENCE, dst: b_out3}
+  - {rule: [MULTIBIT_SYNC, GRAY_VIOLATION], dst: m_s1}
+  - {rule: NO_SYNC, dst: b_out5}
+allowed:
+  - {rule: [MULTIBIT_SYNC, GRAY_VIOLATION], dst: m_s1}

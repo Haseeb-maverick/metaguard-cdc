@@ -1,0 +1,9 @@
+top: async_fifo_binary
+files: [async_fifo_binary.v]
+config: metaguard.yaml
+mutate: false
+expected:
+  - {rule: [MULTIBIT_SYNC, GRAY_VIOLATION], dst: u_r2w.meta}
+  - {rule: [MULTIBIT_SYNC, GRAY_VIOLATION], dst: u_w2r.meta}
+allowed:
+  - {rule: [MULTIBIT_SYNC, GRAY_VIOLATION], dst: [u_r2w.meta, u_w2r.meta]}

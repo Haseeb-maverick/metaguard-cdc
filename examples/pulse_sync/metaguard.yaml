@@ -1,0 +1,3 @@
+clocks: {clk_a: {group: A}, clk_b: {group: B}}
+resets: {rst_a_n: {synchronized: true}, rst_b_n: {synchronized: true}}
+inputs: {pulse_a: clk_a}

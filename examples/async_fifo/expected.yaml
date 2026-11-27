@@ -1,0 +1,6 @@
+top: async_fifo
+files: [async_fifo.v]
+config: metaguard.yaml
+expected: []
+allowed:   # Gray pointers: a warning until formal proves them, then waived
+  - {rule: MULTIBIT_SYNC, dst: [u_r2w.meta, u_w2r.meta]}

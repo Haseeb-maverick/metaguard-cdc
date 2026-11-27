@@ -1,0 +1,7 @@
+top: axis_async_fifo
+files: [axis_async_fifo.v]
+config: metaguard.yaml
+params: {DEPTH: 64}       # smaller than the default 4096 so formal runs in seconds
+expected: []
+allowed:
+  - {rule: MULTIBIT_SYNC, dst: [rd_ptr_gray_sync1_reg, wr_ptr_gray_sync1_reg]}

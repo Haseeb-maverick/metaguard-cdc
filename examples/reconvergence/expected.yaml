@@ -1,0 +1,5 @@
+top: reconv
+files: [reconv.v]
+config: metaguard.yaml
+expected:
+  - {rule: RECONVERGENCE, dst: illegal}
