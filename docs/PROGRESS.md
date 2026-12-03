@@ -377,6 +377,22 @@ naive baseline (loc.)    42  211   40   0.166   0.512  0.251
 ```
 `docs/results/quartus_comparison.txt` is from before this fix, so its MetaGuard row still shows 7 false alarms. The Quartus rows are unaffected.
 
+## Task 2 — CI run locally (2026-12-04)
+
+The steps of `.github/workflows/ci.yml`, taken from the file itself, were run in WSL Ubuntu 24.04 on a fresh clone of `0653d01`,
+in a new virtual environment (`/tmp/ci_venv`) with no Windows tools on `PATH`.
+
+| Step | Result |
+|---|---|
+| EDA tools | ok. `sudo` needs a password there, so `apt-get -s install` was run instead and confirmed that nothing new would be installed |
+| Tool versions | Python 3.12.3, Yosys 0.33, Icarus 12.0, Verilator 5.020, yices, sby |
+| `pip install -e .[test] ruff` | ok |
+| `ruff check .` | All checks passed |
+| `pytest -q` | 62 passed, 5 skipped (2 Questa, 3 slang plugin) |
+| `metaguard bench generate` and `evaluate` | 61 cases, 80 found, 0 false alarms, 0 missed. The Ethernet MAC needs slang, so it is left out |
+
+Changes to `ci.yml`: Python 3.12 (as in Ubuntu 24.04), `sby` installed without `sudo`, and a step that prints tool versions.
+
 ## Open issues
 - The GitHub account to publish under needs confirming: `gh` is logged in as `Haseeb-maverick`, and the README uses that name.
 - No comparison with a dedicated CDC tool.
