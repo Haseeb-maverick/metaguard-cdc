@@ -1,71 +1,81 @@
-# MetaGuard — open-source, AI-assisted CDC/RDC verification
+# MetaGuard
+
+[![ci](https://github.com/Haseeb-maverick/metaguard/actions/workflows/ci.yml/badge.svg)](https://github.com/Haseeb-maverick/metaguard/actions/workflows/ci.yml)
 
 MetaGuard finds **clock-domain-crossing (CDC)** and **reset-domain-crossing (RDC)** bugs in
-Verilog/SystemVerilog RTL. It is entirely software and uses only free tools.
+Verilog and SystemVerilog. These bugs pass ordinary simulation and fail at random in hardware.
+It uses only free tools.
+
+![MetaGuard HTML report for the cdc_bugs example](docs/img/report.png)
 
 | Stage | What it does | Engine |
 |---|---|---|
-| 1. Structural analysis | Infers clock and reset domains, recognises synchronizers, and flags unsafe crossings | Yosys netlist + Python graph analysis |
-| 2. Triage | Collapses bit-level findings into root-cause groups, then clusters them into families | rules + TF-IDF / agglomerative clustering |
-| 3. Explain / fix | Explains each group and proposes RTL fixes. LLM fixes are **re-verified** before they are accepted | offline templates, or any LLM (Anthropic API, Ollama, OpenAI-compatible) |
-| 4. Formal | Proves or refutes Gray coding of every multi-bit synchronizer | SymbiYosys (ABC PDR, BMC, k-induction, cover) |
-| 5. Simulation SVA | Emits a `bind` file of CDC assertions for your testbench | Questa / VCS / Xcelium / Verilator |
-| 6. Metastability injection | Re-runs your own testbench with random one-cycle synchronizer delays to expose reconvergence bugs | Icarus Verilog / Verilator |
-| 7. CDC-Bench | A labelled benchmark of hand-written and mutated designs, with a precision/recall harness | Python |
+| Structural analysis | Infers clock and reset domains, recognises synchronizers, flags unsafe crossings | Yosys netlist + Python |
+| Triage | Groups bit-level findings by root cause, then clusters similar groups | Rules, TF-IDF clustering |
+| Explain and fix | Explains each group and suggests RTL fixes | Offline templates, or an LLM |
+| Formal | Proves or refutes Gray coding of synchronized buses | SymbiYosys |
+| Assertions | Writes a `bind` file of CDC checks for your testbench | Questa, Verilator, VCS, Xcelium |
+| Metastability injection | Re-runs your testbench with random synchronizer delays | Icarus, Verilator, Questa |
 
-The LLM never decides whether a crossing is safe. Structural analysis finds the crossing,
-and formal proof or simulation confirms it. The LLM only explains, and its edits are
-applied to copies and re-checked before they are accepted.
+The LLM never decides whether a crossing is safe. Its edits are applied to copies and re-analysed
+before they are accepted.
 
----
+## 60-second quick start
 
-## Install (Ubuntu / WSL)
+Ubuntu 24.04 or WSL:
 
 ```bash
-sudo apt install yosys iverilog verilator          # Yosys >= 0.33
-# Formal (optional): SymbiYosys + a solver. Easiest is the OSS CAD Suite:
-#   https://github.com/YosysHQ/oss-cad-suite-build/releases  (contains yosys, sby, yices, abc)
-# or: pip install yices-solver  and install sby from https://github.com/YosysHQ/sby
-git clone <this repo> && cd metaguard
-pip install -e .            # installs the `metaguard` command
-pytest -q                   # 29 tests; formal/simulation tests skip if a tool is missing
+sudo apt install yosys iverilog
+git clone https://github.com/Haseeb-maverick/metaguard && cd metaguard
+python3 -m venv .venv && . .venv/bin/activate && pip install -e .
+
+metaguard analyze examples/cdc_bugs/cdc_bugs.v -t cdc_bugs -c examples/cdc_bugs/metaguard.yaml -o out
+# open out/report.html
 ```
 
-No Yosys at all? Run `pip install yowasp-yosys` (WebAssembly build). MetaGuard finds it
-automatically.
-
-## Quick start
+On your own design:
 
 ```bash
-# 1. starter config: detected clocks, resets, and which domain each input feeds
-metaguard init examples/soc_lite/soc_lite.v -t soc_lite --write soc_lite.yaml
+metaguard init my_design.v -t my_top --write cfg.yaml    # detects clocks, resets, inputs: review it
+metaguard analyze my_design.v -t my_top -c cfg.yaml -o out
+```
 
-# 2. analysis + HTML/JSON report (exit code 1 if errors -> usable in CI)
-metaguard analyze examples/cdc_bugs/cdc_bugs.v -t cdc_bugs -c examples/cdc_bugs/metaguard.yaml -o out
-#   open out/report.html
+The exit code is 1 if errors are found, so it can gate CI. [`examples/`](examples/README.md) lists
+every design in the repository and what MetaGuard should report on it.
 
-# 3. also prove Gray coding formally and write simulation assertions
+<details><summary>Other installs: Windows, formal tools, SystemVerilog</summary>
+
+- **Windows:** install the [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build/releases) and put its `bin` and `lib` folders on `PATH`.
+- **Formal proofs:** the OSS CAD Suite includes everything. On Ubuntu, run `pip install yices-solver click` and install [sby](https://github.com/YosysHQ/sby) with the tag that matches your Yosys version.
+- **Heavier SystemVerilog:** use `--frontend slang`. It needs the yosys-slang plugin, which the OSS CAD Suite includes.
+- **No Yosys:** `pip install yowasp-yosys`.
+
+</details>
+
+## More commands
+
+```bash
+# prove Gray coding and write simulation assertions
 metaguard analyze examples/async_fifo/async_fifo.v -t async_fifo \
     -c examples/async_fifo/metaguard.yaml -o out --formal --sva
 
-# 4. metastability-injection simulation with YOUR testbench
+# read the clocks from an SDC file instead of the YAML config
+metaguard analyze my_design.v -t my_top --sdc my_design.sdc -o out
+
+# run your own testbench with random synchronizer delays (--sim iverilog|verilator|questa)
 metaguard sim examples/reconvergence/reconv.v -t reconv -c examples/reconvergence/metaguard.yaml \
-    --tb examples/reconvergence/tb_reconv.v --seeds 20 -o out_sim   # --sim iverilog|verilator|questa
-#   -> baseline PASS; METASTABILITY_SENSITIVE: k/20 injected seeds fail
+    --tb examples/reconvergence/tb_reconv.v --seeds 20 -o out_sim
 
-# 5. LLM explanations (optional) with automatic fix validation
-export ANTHROPIC_API_KEY=...            # or a local model: --llm openai --llm-url http://localhost:11434/v1
-metaguard analyze design.v -t top -c cfg.yaml --llm anthropic --validate-fixes
+# LLM explanations; suggested fixes are re-checked
+metaguard analyze my_design.v -t my_top -c cfg.yaml --llm anthropic --validate-fixes
 
-# 6. benchmark
+# benchmark
 metaguard bench generate --dir cdc_bench && metaguard bench evaluate --dir cdc_bench --formal
 ```
 
-Other options: `-D DEF`, `-I incdir`, `-P PARAM=VALUE` (top-level parameter override),
-`--frontend slang` (if the yosys-slang plugin is installed, for heavier SystemVerilog),
-`--fail-on error|warning|never`, `--show-info`.
+Also: `-D DEF`, `-I dir`, `-P PARAM=VALUE`, `--fail-on error|warning|never`, `--show-info`.
 
-## Configuration (`metaguard.yaml`)
+## Configuration
 
 ```yaml
 clocks:                      # clocks with the same group are synchronous
@@ -73,7 +83,7 @@ clocks:                      # clocks with the same group are synchronous
   rclk: {group: R}
 resets:
   rst_n: {synchronized: false}     # true = already synchronized outside this block
-inputs:                      # clock each primary input is synchronous to, or async
+inputs:                      # the clock each input is synchronous to, or async
   wdata: wclk
   irq_n: async
 derived_clocks_synchronous: true   # clocks made by flops (dividers) join their parent group
@@ -82,106 +92,110 @@ waivers:
   - {rule: RECONVERGENCE, dst: "status_*", reason: "independent status bits"}
 ```
 
-Without a config, every clock input is treated as its own asynchronous domain, and inputs
-with no declared domain are not checked. `init` writes a starting config for you.
+Without a config, every clock is its own asynchronous domain, and inputs with no declared domain are
+not checked.
+
+With `--sdc`, MetaGuard reads `create_clock` on ports and `set_clock_groups -asynchronous`, and
+ignores everything else. A clock that is in no asynchronous group while others are is checked as
+asynchronous.
 
 ## Rules
 
 | Rule | Severity | Meaning |
 |---|---|---|
-| NO_SYNC | ERROR | Async signal captured without a multi-flop synchronizer (single flop, or through logic) |
-| COMB_BEFORE_SYNC | ERROR | Combinational logic in front of the first synchronizer flop (glitch capture) |
-| SYNC_FANOUT | ERROR | First, possibly metastable, synchronizer stage drives logic |
+| NO_SYNC | ERROR | Asynchronous signal captured without a multi-flop synchronizer |
+| COMB_BEFORE_SYNC | ERROR | Combinational logic in front of the first synchronizer flop |
+| SYNC_FANOUT | ERROR | The first, possibly metastable, synchronizer stage drives logic |
 | SYNC_STAGES | ERROR | Fewer stages than `min_sync_stages` |
 | FIFO_UNSYNC | ERROR | Memory read across domains without synchronized pointers both ways |
 | RESET_DOMAIN_MISMATCH | ERROR | Flops reset by a reset synchronized to another clock |
-| GRAY_VIOLATION | ERROR | Formal counterexample: >1 bit of a synchronized bus changes per cycle (VCD trace) |
-| MULTIBIT_SYNC | WARNING | Bus synchronized bit-by-bit. Run `--formal`; a proof waives it automatically |
-| RECONVERGENCE | WARNING | Independently synchronized signals recombined |
+| GRAY_VIOLATION | ERROR | Formal counterexample: several bits of a synchronized bus change at once |
+| MULTIBIT_SYNC | WARNING | Bus synchronized bit by bit. A `--formal` proof waives it |
+| RECONVERGENCE | WARNING | Separately synchronized signals recombined, up to 2 flops after the synchronizers |
 | SYNC_DIVERGENCE | WARNING | One source synchronized more than once |
-| ASYNC_RESET_UNSYNC | WARNING | Async reset deassertion not synchronized to the flop's clock |
-| RESET_COMB | WARNING | Async reset driven by combinational logic |
-| RDC_CROSSING | WARNING | Same clock, different async resets between source and destination flops |
+| ASYNC_RESET_UNSYNC | WARNING | Asynchronous reset released without synchronization |
+| RESET_COMB | WARNING | Asynchronous reset driven by combinational logic |
+| RDC_CROSSING | WARNING | Same clock, different asynchronous resets |
 | CLOCK_MUX | WARNING | Flops on a mux of asynchronous clocks |
-| SYNC_OK, MUX_SYNC, FIFO_SYNC, RESET_SYNC_OK, GRAY_VERIFIED, CLOCK_GATING, DERIVED_CLOCK, UNCONSTRAINED_INPUT | INFO | Recognised structures / notes |
+
+Safe structures (SYNC_OK, MUX_SYNC, FIFO_SYNC, RESET_SYNC_OK and others) are listed with `--show-info`.
 
 ## Results
 
-**CDC-Bench** (`metaguard bench`): 47 cases. 9 are hand-written designs, including an
-unmodified production async FIFO by Alex Forencich (MIT). The other 38 are mutants made by 5
-operators (REMOVE_STAGE, ADD_COMB, TAP_STAGE1, DUP_SYNC, RAW_RESET), with 69 labelled bugs in total.
+CDC-Bench has 62 cases with 82 labelled bugs: 16 designs, plus 46 mutants made by breaking a correct
+synchronizer or reset on purpose.
 
-| | TP | FP | FN | Precision | Recall |
+| Location-level score | Found | False alarms | Missed | Precision | Recall |
 |---|---|---|---|---|---|
-| MetaGuard (rule + location must match) | 69 | 0 | 0 | 1.00 | 1.00 |
-| Naive "every cross-domain capture is a bug" baseline | 37 | 153 | 32 | 0.20 | 0.54 |
+| **MetaGuard** | 82 | 7 | 0 | 0.92 | 1.00 |
+| Quartus Prime 17.1 Design Assistant, adjusted | 66 | 47 | 16 | 0.58 | 0.81 |
+| Quartus Prime 17.1 Design Assistant, raw | 71 | 190 | 11 | 0.27 | 0.87 |
+| "Every crossing is a bug" baseline | 42 | 211 | 40 | 0.17 | 0.51 |
 
-Root-cause grouping cuts the review load by 2.2–2.7× on these small designs. The reduction
-grows with bus width.
+With `--formal` the totals are the same. One of the 7 false alarms then becomes a GRAY_VIOLATION: two independent
+status bits really can change together, but nothing combines them.
 
-**Real-world design**, `forencich_axis_async_fifo` (verilog-axis), unmodified:
-- default configuration: 2 MULTIBIT_SYNC warnings (the Gray pointers), 0 errors; 8 safe structures recognised (pointer synchronizers, the reset bridge, the FIFO memory read);
-- `--formal`: both pointers PROVEN (unbounded, ABC PDR), so **0 open findings**;
-- `-P FRAME_FIFO=1`: the commit-pointer handshake is recognised as MUX_SYNC, and 3 RECONVERGENCE warnings (status signals combined) are flagged for review.
+**Designs written by other people** are the fairer test, because most other cases were built by
+MetaGuard's own author:
 
-**Metastability injection.** On `reconvergence/`, zero-delay simulation passes, while
-injected runs fail on several seeds (iverilog and Verilator). On the correct async FIFO and
-pulse synchronizer, every injected seed passes, so there are no false alarms.
+| 6 third-party designs | Found | False alarms | Missed |
+|---|---|---|---|
+| **MetaGuard** | 5 | 7 | 0 |
+| Quartus, adjusted | 3 | 6 | 2 |
 
-**Be honest about these numbers.** CDC-Bench labels were written by the same author as the
-tool, so a perfect score shows internal consistency, not general accuracy. The useful next
-steps are to run other tools on the mutant `.v` files (for example Vivado `report_cdc` or
-Questa CDC) and to add designs written by other people.
+All 7 false alarms come from one design, the Ethernet MAC. The real findings include an SPI slave whose
+first synchronizer flop drives logic, and a 2-bit speed status in the MAC that can be read wrong for a cycle.
+
+Notes on these numbers:
+
+- **Labels.** All labels were written by the MetaGuard project. For three designs (the SPI slave, the
+  Ethernet MAC and one FIFO), the expected findings were
+  [written down before the tool ran](docs/results/predictions_before_analysis.md). The labels for false alarms
+  in the MAC were added after reviewing the output.
+- **Quartus.** It is a general design checker, not a dedicated CDC tool, and it saw the same clock
+  information as MetaGuard. "Adjusted" ignores reset findings that an SDC file cannot express and accepts
+  a reconvergence report that names the synchronizers. The 47 false alarms left after that were reviewed by hand, and none
+  was a real bug. The other 143 raw ones were not reviewed one by one: 139 are resets that the config declares
+  as already synchronized, and 4 are reconvergence reports.
+  See the [full table](docs/results/quartus_comparison.txt).
+- **Not compared:** Vivado `report_cdc`, Questa CDC and SpyGlass.
+
+**Metastability injection.** On `reconvergence`, normal simulation passes and 20 of 20 injected seeds fail.
+On the correct FIFO, pulse synchronizer, UART and FIR designs, all 20 seeds pass.
+
+**Speed.** The largest configuration tried, the Ethernet MAC with a 64-bit bus, takes about 0.6 s of CPU after Yosys.
 
 ## How it works
 
-1. **Elaboration.** Yosys runs `proc; flatten; opt_dff; memory -nomap` and writes a JSON
-   netlist. `opt_merge` is deliberately skipped, because it would merge duplicate
-   synchronizers and hide divergence.
-2. **Bit graph** (`netlist.py`). Every flop, latch and memory bit becomes a storage node.
-   Combinational cells become per-bit dependencies, kept precise for bitwise operators and
-   muxes. `sources(bit)` walks back to storage elements and inputs.
-3. **Domains** (`analysis.py`). Each clock pin is traced through buffers, inverters, gating
-   and muxes to a root port, or to a flop for derived clocks. The root is then mapped to a
-   group from the config.
-4. **Synchronizers.** A flop whose D is a direct wire from another domain, followed by
-   same-domain flops wired D-to-Q, forms a chain. Captures enabled by a synchronized
-   qualifier are classified as MUX_SYNC.
-5. **Formal** (`formal.py`). The same netlist is written back to Verilog with
-   `-norename` and `default_nettype none`, and a checker is appended. Checker assumptions:
-   the source register is reset at start, and every clock toggles at least every 3 steps.
-   Checking starts once the reset has actually been applied. Engines run in this order:
-   ABC PDR, then BMC, then k-induction, then a cover check for vacuity.
-6. **Injection** (`metainject.py`). An `mg_meta_inj` cell is inserted in front of every
-   first synchronizer stage. In each cycle it randomly passes either the new value or
-   the previous cycle's value (`+mg_seed=N`, `+mg_meta_off`).
+1. **Elaboration.** Yosys flattens the design and writes a JSON netlist. `opt_merge` is skipped, because it would merge duplicate synchronizers and hide the bug.
+2. **Bit graph** (`netlist.py`). Every flop, latch and memory bit becomes a node, with exact per-bit dependencies.
+3. **Domains** (`analysis.py`). Each clock pin is traced back to a port or a flop, then mapped to a group.
+4. **Synchronizers.** A flop fed directly from another domain, followed by flops wired D to Q, is a synchronizer. Data captured under a synchronized enable is a handshake.
+5. **Formal** (`formal.py`). A checker is added to the netlist and run through ABC PDR, BMC, k-induction and a cover check, which catches proofs that hold only because nothing happens.
+6. **Injection** (`metainject.py`). A cell in front of every synchronizer randomly delivers the old value for one cycle.
 
-## Limitations (v0.1)
+## Limitations
 
-- Reconvergence is checked combinationally, in the cycle where signals recombine. Deeper
-  sequential reconvergence needs metastability-injection simulation.
-- Reset checks cover asynchronous resets. Glitch analysis of synchronous resets is not done.
-- No SDC import. Clock relationships come from the YAML file.
-- SystemVerilog support is limited by Yosys's `read_verilog -sv`. Use `--frontend slang` for
-  interfaces and packages.
-- The SVA bind file is tested with Questa Sim 2024.1 (and Verilator). In Questa the bind
-  lives in a wrapper module, which must be given to vsim as a second top, otherwise no
-  assertion is elaborated:
-  `vlog -sv rtl.v top_cdc_checks.sv tb.sv; vsim -c tb mg_cdc_bind_<top> -do "run -all"`.
-- `CDC_STABLE` samples the source on the destination clock. A source change that comes and
-  goes entirely between two destination edges is invisible to it (on the fast-pulse test it
-  fired 11 times while 60 of 100 pulses were lost).
-- Formal checks are skipped for buses driven straight from primary inputs.
-- The netlist is elaborated with fixed parameters (`-P`), so testbenches used with
-  `inject`/`sim` must not override them.
+- **Reconvergence** is checked up to 2 flops after the synchronizers. For deeper cases, use `metaguard sim`.
+- **False alarms** come from logic that tolerates a late signal by design, and from independent status bits synchronized as a bus. Waive them in the config.
+- **Resets:** only asynchronous resets are checked. Data sent before a synchronized reset has released is not detected.
+- **Formal** checks skip buses driven straight from inputs. On the Ethernet MAC, the FIFO pointers could not be proven, because they only move after a whole frame.
+- **SDC:** variables, port wildcards and generated clocks are not supported.
+- **`CDC_STABLE` assertions** miss a source change that comes and goes between two destination clock edges.
+- **Questa** needs the generated wrapper as a second top: `vsim -c tb mg_cdc_bind_<top>`.
+- **`inject` and `sim`** use fixed parameters, so testbenches must not override them.
 
-## Layout
+## Cite
 
-```
-metaguard/   yosys.py netlist.py analysis.py triage.py explain.py formal.py sva.py
-             metainject.py sim.py bench.py report.py api.py cli.py config.py
-examples/    9 designs, each with metaguard.yaml + expected.yaml (+ testbenches)
-tests/       pytest suite
+```bibtex
+@software{metaguard,
+  title  = {MetaGuard: open-source CDC and RDC verification for Verilog},
+  author = {{MetaGuard contributors}},
+  year   = {2026},
+  url    = {https://github.com/Haseeb-maverick/metaguard}
+}
 ```
 
-License: MIT (`examples/forencich_axis_async_fifo` keeps its own MIT notice).
+## Licence
+
+MIT. Third-party designs in `examples/` keep their own MIT or Apache 2.0 licences.

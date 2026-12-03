@@ -11,9 +11,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y yosys iverilog verilator
-          pip install yices-solver
+          pip install yices-solver click        # click: needed by sby
           git clone --depth 1 --branch yosys-0.33 https://github.com/YosysHQ/sby.git /tmp/sby
           sudo make -C /tmp/sby install PREFIX=/usr/local
-      - run: pip install -e .[test]
+      - run: pip install -e .[test] ruff
+      - run: ruff check .
       - run: pytest -q
       - run: metaguard bench generate --dir cdc_bench && metaguard bench evaluate --dir cdc_bench
