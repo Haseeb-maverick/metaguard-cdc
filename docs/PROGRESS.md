@@ -334,6 +334,49 @@ c) **Performance**, `scripts/perf.py forencich_eth_mac_1g AXIS_DATA_WIDTH=64 TX_
 `docs/report_chapter.md`, `docs/demo_script.md` and `docs/interview_notes.md`. Every demo command was run and gave the stated result.
 The literature survey is a placeholder in the report.
 
+## Task 1 — The 7 Ethernet MAC false alarms (2026-12-04)
+
+Verdicts, with RTL lines and reasons: `examples/forencich_eth_mac_1g/README.md`, "Ethernet MAC findings".
+(a) is a MetaGuard bug and (d) is a limitation.
+
+| Finding | Verdict |
+|---|---|
+| MULTIBIT_SYNC `rx_sync_reg_2` | (a) fixed: new INFO result INDEPENDENT_BITS |
+| RECONVERGENCE `wr_ptr_sync_commit_reg`, `wr_ptr_update_reg`, `wr_ptr_update_valid_reg`, in both FIFOs (6) | (d) waived in the config, still counted by the benchmark |
+
+**Fix.** Bits synchronized side by side are no longer called a bus if each source bit keeps its own state, they share no driver,
+and they never meet again downstream. Before the fix, 1 of the 11 new tests failed (the false alarm). The other 10 are unsafe variants
+that must stay reported. One of those first failed after the fix, because Yosys deletes a black box that drives nothing: the test
+now marks it `(* keep *)`, and the README lists this as a limitation.
+
+**The label for `rx_sync_reg_2` was removed from `known_false`** because MetaGuard no longer reports it. No other label changed.
+
+**Scoring change.** The benchmark used to skip waived findings, so the six new waivers would have hidden six false alarms.
+`analyze_case()` now ignores hand-written waivers.
+
+**Evidence that the six are harmless**, with random synchronizer delays:
+```
+metaguard sim examples/forencich_eth_mac_1g/axis_async_fifo.v -t axis_async_fifo -c examples/forencich_axis_async_fifo/metaguard.yaml
+    -P DEPTH=16 -P FRAME_FIFO=1 -P DROP_BAD_FRAME=1 --tb examples/forencich_eth_mac_1g/tb_frame_fifo.v --seeds 50 -o <dir>
+17 injector(s); baseline PASS; ROBUST: all 50 injected seeds pass          (same with -P DROP_WHEN_FULL=1, the RX variant)
+```
+Controls: a FIFO that ignores the acknowledge fails, even without injection. Two other changes, a binary read pointer and a binary commit
+pointer without a handshake, also passed, so the simulation supports the argument but does not prove it.
+
+**Evidence that no general rule is safe.** `tests/rtl/ack_status.v` has the same structure and a real bug:
+```
+metaguard sim tests/rtl/ack_status.v -t ack_status --tb tests/rtl/tb_ack_status.v --seeds 20 -o <dir>
+3 injector(s); baseline PASS; METASTABILITY_SENSITIVE: 19/20 injected seeds fail (first failing seed 1); baseline passes
+```
+
+**Results.** `python -m pytest -q`: `66 passed, 1 skipped` (Verilator). `metaguard bench evaluate`, without and with `--formal` (8 min 10 s), gives the same totals:
+```
+CDC-Bench: 62 cases (0 errors)
+MetaGuard rule-level     82    6    0   0.932   1.000  0.965
+naive baseline (loc.)    42  211   40   0.166   0.512  0.251
+```
+`docs/results/quartus_comparison.txt` is from before this fix, so its MetaGuard row still shows 7 false alarms. The Quartus rows are unaffected.
+
 ## Open issues
 - The GitHub account to publish under needs confirming: `gh` is logged in as `Haseeb-maverick`, and the README uses that name.
 - No comparison with a dedicated CDC tool.

@@ -36,7 +36,7 @@ All are unmodified. Each folder's README gives the source, commit, licence and a
 | Folder | Author, licence | Expected findings |
 |---|---|---|
 | `forencich_axis_async_fifo` | Alex Forencich, MIT | None; `--formal` proves both pointers |
-| `forencich_eth_mac_1g` | Alex Forencich, MIT | 2 real: CLOCK_MUX, MULTIBIT_SYNC. MetaGuard also raises 7 known false alarms. Needs `--frontend slang` |
+| `forencich_eth_mac_1g` | Alex Forencich, MIT | 2 real: CLOCK_MUX, MULTIBIT_SYNC. MetaGuard also raises 6 known false alarms, waived in the config. Needs `--frontend slang` |
 | `forencich_uart` | Alex Forencich, MIT | 1: NO_SYNC when `rxd` is wired straight to a pin |
 | `nandland_spi_slave` | Russell Merrick, MIT | 2: SYNC_FANOUT, NO_SYNC |
 | `dpretet_async_fifo` | Damien Pretet, MIT | None; `--formal` proves both pointers |

@@ -19,4 +19,14 @@ inputs:   # the clock each input is synchronous to, or 'async'
   tx_axis_tlast: logic_clk
   tx_axis_tuser: logic_clk
   tx_axis_tvalid: logic_clk
-waivers: []
+# Checked by hand, see README.md. The benchmark ignores these and still counts them as false alarms.
+waivers:
+  - rule: RECONVERGENCE
+    dst: "?x_fifo.fifo_inst.wr_ptr_sync_commit_reg*"
+    reason: "ack and read pointer can each only arrive late: late ack delays the update, late pointer only makes the FIFO look fuller"
+  - rule: RECONVERGENCE
+    dst: "?x_fifo.fifo_inst.wr_ptr_update_reg"
+    reason: "ack and read pointer can each only arrive late: late ack delays the update, late pointer only makes the FIFO look fuller"
+  - rule: RECONVERGENCE
+    dst: "?x_fifo.fifo_inst.wr_ptr_update_valid_reg"
+    reason: "ack and read pointer can each only arrive late: late ack delays the update, late pointer only makes the FIFO look fuller"

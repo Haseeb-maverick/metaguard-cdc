@@ -67,9 +67,9 @@ Expected: 3 errors.
 
 ## 4:30 How good is it?
 
-> "On a benchmark with 82 labelled bugs it finds all 82, with 7 false alarms. Quartus's built-in checker finds 66,
+> "On a benchmark with 82 labelled bugs it finds all 82, with 6 false alarms. Quartus's built-in checker finds 66,
 > with 47 false alarms. I wrote most of the labels, so the fairer number is on six designs by other people:
-> all 5 real issues, with 7 false alarms."
+> all 5 real issues, with 6 false alarms."
 
 ## If something breaks
 

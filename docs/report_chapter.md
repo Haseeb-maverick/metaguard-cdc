@@ -98,13 +98,12 @@ CDC-Bench has 62 cases with 82 labelled bugs: 16 designs, and 46 mutants made by
 
 | Location-level score | Found | False alarms | Missed | Precision | Recall |
 |---|---|---|---|---|---|
-| MetaGuard | 82 | 7 | 0 | 0.92 | 1.00 |
+| MetaGuard | 82 | 6 | 0 | 0.93 | 1.00 |
 | Quartus Design Assistant, adjusted | 66 | 47 | 16 | 0.58 | 0.81 |
 | Quartus Design Assistant, raw | 71 | 190 | 11 | 0.27 | 0.87 |
 | "Every crossing is a bug" baseline | 42 | 211 | 40 | 0.17 | 0.51 |
 
-With `--formal` the totals are the same. One of the 7 false alarms then becomes a GRAY_VIOLATION: two independent
-status bits really can change together, but nothing combines them.
+With `--formal` the totals are the same.
 
 ### 5.2 Comparison with Quartus
 
@@ -117,7 +116,7 @@ CDC rules (D101 to D103) and five reset rules (R101 to R105). Each case got an S
   raw findings were excluded by rule, not reviewed one by one. 139 of them are resets that the configuration declares as
   already synchronized, so they depend on that declaration being right.
 
-On the Ethernet MAC, Quartus raised fewer false alarms (4 against 7) but found 1 of the 2 real issues.
+On the Ethernet MAC, Quartus raised fewer false alarms (4 against 6) but found 1 of the 2 real issues.
 
 ### 5.3 Designs written by other people
 
@@ -125,13 +124,24 @@ On the Ethernet MAC, Quartus raised fewer false alarms (4 against 7) but found 1
 |---|---|---|
 | SPI slave (nandland) | 2 | 0 |
 | UART (Forencich), `rxd` wired to a pin | 1 | 0 |
-| Ethernet MAC (Forencich) | 2 | 7 |
+| Ethernet MAC (Forencich) | 2 | 6 |
 | 3 asynchronous FIFOs (Forencich, Gisselquist, Pretet) | 0 | 0 |
 
-Testing on these designs also exposed two bugs in MetaGuard, both now fixed and tested:
+Testing on these designs also exposed three bugs in MetaGuard, all now fixed and tested:
 
 - a clock used only through a mux was ignored, so its crossings were missed;
-- the verdict on a handshake could depend on the order of cells in the netlist.
+- the verdict on a handshake could depend on the order of cells in the netlist;
+- unrelated bits that only shared a register name were treated as a bus.
+
+**Ethernet MAC findings.** MetaGuard first raised 7 false alarms on this design:
+
+- `rx_sync_reg_2`, MULTIBIT_SYNC: MetaGuard bug, fixed. The two bits are separate event toggles.
+- `wr_ptr_sync_commit_reg`, RECONVERGENCE (TX and RX FIFO): limitation, waived. It is loaded only after an acknowledge.
+- `wr_ptr_update_reg`, RECONVERGENCE (TX and RX FIFO): limitation, waived. A late acknowledge only delays the next request.
+- `wr_ptr_update_valid_reg`, RECONVERGENCE (TX and RX FIFO): limitation, waived. It only remembers a pending update.
+
+The last six remain false alarms in the score, because the benchmark ignores waivers. A general rule to excuse them would
+be unsafe: a small test design with the same structure has a real bug.
 
 ### 5.4 The UART and the FIR filter
 
@@ -162,5 +172,5 @@ before the FIFO's synchronized reset had released. The design now has a ready ou
 
 - Compare with a dedicated CDC tool, such as Vivado `report_cdc` or Questa CDC.
 - Ask independent engineers to label the benchmark.
-- Recognise handshake acknowledges, which would remove 6 of the 7 known false alarms.
+- Prove formally that logic tolerates late signals, which would remove the 6 known false alarms.
 - Add a rule for data sent before a synchronized reset has released.

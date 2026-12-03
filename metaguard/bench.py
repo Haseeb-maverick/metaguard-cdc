@@ -54,9 +54,12 @@ def load_case(d: str) -> dict:
 
 
 def analyze_case(case: dict):
-    """Run the analysis exactly as the case's expected.yaml describes it."""
+    """Run the analysis exactly as the case's expected.yaml describes it.
+
+    Hand-written waivers are ignored: the score must measure the tool, not our waivers."""
     d = Path(case["dir"])
     cfg = Config.load(str(d / case["config"])) if case.get("config") else Config()
+    cfg.waivers = []
     return analyze([str(d / f) for f in case["files"]], case["top"], cfg,
                    params=case.get("params"), frontend=case.get("frontend", "verilog"))
 

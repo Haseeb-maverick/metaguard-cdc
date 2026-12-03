@@ -13,7 +13,6 @@ expected:
 allowed:
   - {rule: MULTIBIT_SYNC, dst: [tx_fifo.fifo_inst.rd_ptr_gray_sync1_reg, rx_fifo.fifo_inst.rd_ptr_gray_sync1_reg]}
 known_false:     # wrong findings MetaGuard is known to make; they count as false positives
-  - {rule: [MULTIBIT_SYNC, GRAY_VIOLATION], dst: rx_sync_reg_2}
   - {rule: RECONVERGENCE, dst: tx_fifo.fifo_inst.wr_ptr_sync_commit_reg}
   - {rule: RECONVERGENCE, dst: tx_fifo.fifo_inst.wr_ptr_update_reg}
   - {rule: RECONVERGENCE, dst: tx_fifo.fifo_inst.wr_ptr_update_valid_reg}

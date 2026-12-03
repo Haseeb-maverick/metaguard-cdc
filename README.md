@@ -127,23 +127,24 @@ synchronizer or reset on purpose.
 
 | Location-level score | Found | False alarms | Missed | Precision | Recall |
 |---|---|---|---|---|---|
-| **MetaGuard** | 82 | 7 | 0 | 0.92 | 1.00 |
+| **MetaGuard** | 82 | 6 | 0 | 0.93 | 1.00 |
 | Quartus Prime 17.1 Design Assistant, adjusted | 66 | 47 | 16 | 0.58 | 0.81 |
 | Quartus Prime 17.1 Design Assistant, raw | 71 | 190 | 11 | 0.27 | 0.87 |
 | "Every crossing is a bug" baseline | 42 | 211 | 40 | 0.17 | 0.51 |
 
-With `--formal` the totals are the same. One of the 7 false alarms then becomes a GRAY_VIOLATION: two independent
-status bits really can change together, but nothing combines them.
+With `--formal` the totals are the same.
 
 **Designs written by other people** are the fairer test, because most other cases were built by
 MetaGuard's own author:
 
 | 6 third-party designs | Found | False alarms | Missed |
 |---|---|---|---|
-| **MetaGuard** | 5 | 7 | 0 |
+| **MetaGuard** | 5 | 6 | 0 |
 | Quartus, adjusted | 3 | 6 | 2 |
 
-All 7 false alarms come from one design, the Ethernet MAC. The real findings include an SPI slave whose
+All 6 false alarms come from one design, the Ethernet MAC. They are
+[harmless reconvergence, waived in its config](examples/forencich_eth_mac_1g/README.md#ethernet-mac-findings);
+the benchmark ignores waivers and still counts them. The real findings include an SPI slave whose
 first synchronizer flop drives logic, and a 2-bit speed status in the MAC that can be read wrong for a cycle.
 
 Notes on these numbers:
@@ -177,7 +178,9 @@ On the correct FIFO, pulse synchronizer, UART and FIR designs, all 20 seeds pass
 ## Limitations
 
 - **Reconvergence** is checked up to 2 flops after the synchronizers. For deeper cases, use `metaguard sim`.
-- **False alarms** come from logic that tolerates a late signal by design, and from independent status bits synchronized as a bus. Waive them in the config.
+- **Harmless reconvergence** is reported too. MetaGuard sees that two synchronized signals meet, but not whether the logic tolerates one arriving late. Review these findings, and waive the safe ones with a reason, as in [the Ethernet MAC](examples/forencich_eth_mac_1g/README.md#ethernet-mac-findings).
+- **Independent bits** (INDEPENDENT_BITS) are assumed not to be combined outside the analysed design, when they leave on separate outputs.
+- **Black boxes** that drive nothing are deleted by Yosys unless marked `(* keep *)`, so crossings into them are not seen.
 - **Resets:** only asynchronous resets are checked. Data sent before a synchronized reset has released is not detected.
 - **Formal** checks skip buses driven straight from inputs. On the Ethernet MAC, the FIFO pointers could not be proven, because they only move after a whole frame.
 - **SDC:** variables, port wildcards and generated clocks are not supported.

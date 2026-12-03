@@ -526,3 +526,71 @@ def test_sdc_async_groups_are_not_silently_dropped(tmp_path, groups):
                  "create_clock -name b -period 7 [get_ports clk_b]\n" + groups + "\n")
     clocks = load_clocks(str(f))
     assert clocks["clk_a"]["group"] != clocks["clk_b"]["group"]
+
+
+# Found on verilog-ethernet: two event toggles that only share a register name.
+EVENT_TOGGLES = """module m(input clk_a, clk_b, input ea, eb, sel, d, output pa, pb, output reg hit,
+         output [1:0] vec);
+  reg ra, rb; always @(posedge clk_a) begin ra <= ea; rb <= eb; end
+  reg [1:0] t = 0, s1 = 0, s2 = 0, s3 = 0;
+  always @(posedge clk_a) %s
+  always @(posedge clk_b) begin s1 <= t; s2 <= s1; s3 <= s2; end
+  %s
+endmodule
+"""
+TOGGLE = "t <= t ^ {rb, ra};"
+PULSES = "assign pa = s2[0] ^ s3[0]; assign pb = s2[1] ^ s3[1];"
+
+
+@pytest.mark.parametrize("source,use,reported", [
+    (TOGGLE, PULSES, False),                                             # independent events
+    (TOGGLE, PULSES + " always @(posedge clk_b) hit <= pa & pb;", True),   # used together
+    # used together several flops later
+    (TOGGLE, PULSES + " reg x1, x2, x3, y1, y2, y3; always @(posedge clk_b) begin x1 <= pa; x2 <= x1;"
+     " x3 <= x2; y1 <= pb; y2 <= y1; y3 <= y2; hit <= x3 & y3; end", True),
+    (TOGGLE, PULSES + " assign vec = s2;", True),                         # leave as one output bus
+    (TOGGLE, PULSES + " reg [3:0] mem [0:3]; always @(posedge clk_b) mem[s2] <= d;"
+     " always @(posedge clk_b) hit <= mem[0][0];", True),                 # address a memory together
+    # enter one black box (without 'keep', Yosys deletes a box that drives nothing)
+    (TOGGLE, PULSES + " (* keep *) sink u(.a(s2[0]), .b(s2[1]));", True),
+    ("t <= sel ? 2'b01 : 2'b10;", PULSES, True),                         # one-hot: changes together
+    ("t <= {rb, ra};", PULSES, True),                                    # plain copy of other registers
+    ("t <= t + 1;", PULSES, True),                                       # binary counter
+    ("begin if (ra) t <= t ^ {d, sel}; end", PULSES, True),              # shared enable
+])
+def test_multibit_sync_ignores_only_independent_bits(tmp_path, source, use, reported):
+    v = tmp_path / "m.v"
+    v.write_text(EVENT_TOGGLES % (source, use)
+                 + "(* blackbox *) module sink(input a, b); endmodule\n")
+    cfg = Config.from_dict({"inputs": {p: "clk_a" for p in ("ea", "eb", "sel", "d")}})
+    res = analyze([str(v)], "m", cfg)
+    rules = {g.rule for g in res.groups if g.dst_base == "s1"}
+    assert ("MULTIBIT_SYNC" in rules) == reported
+    assert ("INDEPENDENT_BITS" in rules) == (not reported)
+
+
+def test_handshake_ack_with_status_is_reported(tmp_path):
+    """The Ethernet MAC's FIFO uses a handshake acknowledge together with another synchronized
+    signal and is safe. The same structure is a real bug here: `bad` and `ack` change together,
+    and `bad` can arrive a cycle after `ack`. It must not be excused as a handshake."""
+    rtl = ROOT / "tests" / "rtl"
+    res = analyze([str(rtl / "ack_status.v")], "ack_status", Config())
+    assert {g.dst_base for g in res.groups if g.rule == "RECONVERGENCE"} == {"n_bad", "n_ok"}
+    if HAVE_IVERILOG:
+        from metaguard.metainject import inject
+        from metaguard.sim import campaign
+        info = inject(res, str(tmp_path / "m.v"))
+        r = campaign([str(rtl / "tb_ack_status.v")], info["netlist"], info["library"], seeds=5,
+                     outdir=str(tmp_path / "sim"))
+        assert r["baseline"] == "PASS" and r["failing_seeds"]
+
+
+def test_ethernet_mac_waivers_cover_exactly_the_known_false_alarms():
+    """Waivers apply in normal use, but the benchmark must ignore them."""
+    case, scored = run_case("forencich_eth_mac_1g")
+    d = EX / "forencich_eth_mac_1g"
+    res = analyze([str(d / f) for f in case["files"]], case["top"], Config.load(str(d / case["config"])),
+                  params=case["params"], frontend=case["frontend"])
+    known = sorted(k["dst"] for k in case["known_false"])
+    assert sorted(g.dst_base for g in res.groups if g.waived) == known
+    assert not any(g.waived for g in scored.groups)
