@@ -327,7 +327,7 @@ def check_multibit(res, depth: int = 24, clock_period: int = 3, bmc_timeout: int
         cover = _run_sby(base, name, dv, res.top, "cover", depth, solver, bmc_timeout)
         if cover["status"] != "PASS":
             entry.update(status="VACUOUS",
-                         detail="the source bus never changes outside reset within "
+                         detail="the source bus was not seen to change outside reset within "
                                 f"{depth} steps; the check proves nothing (sby cover {cover['status']})")
             results.append(entry)
             continue

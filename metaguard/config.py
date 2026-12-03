@@ -53,7 +53,7 @@ class Config:
     def load(cls, path: Optional[str]) -> "Config":
         if not path:
             return cls()
-        with open(path) as fh:
+        with open(path, encoding="utf-8") as fh:
             raw = yaml.safe_load(fh) or {}
         return cls.from_dict(raw)
 

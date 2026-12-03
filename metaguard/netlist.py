@@ -8,7 +8,6 @@ of storage elements / primary inputs that bit depends on.
 from __future__ import annotations
 
 import re
-import sys
 from dataclasses import dataclass, field
 from typing import Dict, FrozenSet, List, Optional, Tuple
 
@@ -337,8 +336,6 @@ class Netlist:
         stack = [bit]
         seen = set()
         out = None
-        # iterative DFS with memo of completed nodes
-        order = []
         while stack:
             b = stack.pop()
             if b in seen:

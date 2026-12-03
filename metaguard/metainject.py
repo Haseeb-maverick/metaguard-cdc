@@ -17,7 +17,6 @@ from __future__ import annotations
 import copy
 import json
 import os
-from typing import List
 
 from .yosys import run_yosys_script, ys_path
 

@@ -1,0 +1,7 @@
+# Checked by hand against the RTL, see README.md
+top: uart
+files: [uart.v, uart_rx.v, uart_tx.v]
+config: metaguard.yaml
+expected:
+  # rxd wired to a raw pin: one flop, then logic
+  - {rule: NO_SYNC, dst: uart_rx_inst.rxd_reg}

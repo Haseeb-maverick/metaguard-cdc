@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field, asdict
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, FrozenSet, List, Optional, Set, Tuple
 
 from .config import Config
 from .netlist import Netlist, Flop, TRANSPARENT
@@ -122,6 +122,7 @@ class Analysis:
         self.reset_member: Dict[str, int] = {}
         self.notes: List[str] = list(nl.warnings)
         self._src_group_cache: Dict[str, Optional[str]] = {}
+        self._flop_src_cache: Dict[str, Tuple[FrozenSet[str], FrozenSet[str]]] = {}
         self._handled: Set[str] = set()
 
     # ============================================================ public API
@@ -145,7 +146,6 @@ class Analysis:
         'logic:<cell>'."""
         nl = self.nl
         flags = set()
-        inv = 0
         roots: Set[str] = set()
         if depth > 64:
             return {"logic:deep"}, {"deep"}, 0
@@ -258,7 +258,7 @@ class Analysis:
                 dom = root_cache[f.clk]
             else:
                 roots, flags, _ = self._trace(f.clk)
-                if "gate" in flags or "mux" in flags:
+                if "gate" in flags:   # a pure mux has only clocks on its data inputs
                     clockish = {r for r in roots if r in known or r.startswith("flop:")}
                     pref = {r for r in roots if r in known}
                     roots = pref or clockish or roots
@@ -324,14 +324,19 @@ class Analysis:
         dom = self.flop_domain.get(uid)
         return dom.group if dom else None
 
-    def _flop_sources(self, f: Flop) -> Tuple[Set[str], Set[str]]:
+    def _flop_sources(self, f: Flop) -> Tuple[FrozenSet[str], FrozenSet[str]]:
+        """(data sources, enable / sync-reset sources). All bits of a memory share their inputs."""
+        key = f.cell if f.kind == "mem" else f.uid
+        if key in self._flop_src_cache:
+            return self._flop_src_cache[key]
         data, ctrl = set(), set()
         for b in f.d:
             data |= self.nl.sources(b)
         for b in (f.en, f.srst):
             if b is not None:
                 ctrl |= self.nl.sources(b)
-        return data, ctrl
+        out = self._flop_src_cache[key] = (frozenset(data), frozenset(ctrl))
+        return out
 
     def _async(self, f: Flop, srcs: Set[str]) -> Set[str]:
         g = self.dom_group(f.uid)
@@ -359,7 +364,6 @@ class Analysis:
     # ============================================================ synchronizers
     def _find_sync_chains(self):
         nl = self.nl
-        cfg = self.cfg
         # Flops whose enable/reset depends on other flops are processed in a second
         # pass: if that enable comes from a synchronizer they are data-capture flops
         # of a handshake/MCP scheme (MUX_SYNC), not synchronizer stages.
@@ -376,7 +380,8 @@ class Analysis:
             (deferred if ctrl else first).append((f, src, ctrl))
         for f, src, ctrl in first:
             self._build_chain(f, src)
-        for f, src, ctrl in deferred:
+        # plain (sync-reset only) synchronizers first: they may qualify the enabled captures
+        for f, src, ctrl in sorted(deferred, key=lambda t: t[0].en is not None):
             g = self.dom_group(f.uid)
             qualified = False
             en_srcs = self.nl.sources(f.en) if f.en is not None else frozenset()
@@ -554,20 +559,53 @@ class Analysis:
         port = c.src[3:].split("[")[0]
         return port in self.cfg.resets
 
+    def _delayed_copies(self, max_depth: int = 2) -> Dict[str, Tuple]:
+        """Flops at most `max_depth` flops behind a synchronizer whose value depends on that
+        synchronizer alone (delays, registered edge detectors): {flop uid: sync group}.
+
+        Any other source (an input, a local register, the flop itself) makes it local state
+        rather than a late copy of the synchronized signal, so propagation stops there."""
+        nl = self.nl
+        derived: Dict[str, Tuple] = {}
+        for _ in range(max_depth):
+            new = {}
+            for f in nl.flops.values():
+                if f.kind != "ff" or f.uid in self.chain_of or f.uid in derived:
+                    continue
+                g = self.dom_group(f.uid)
+                data, _ctrl = self._flop_sources(f)
+                data |= nl.sources(f.en) if f.en is not None else frozenset()
+                gids = set()
+                for s in data:
+                    c = self.chain_of.get(s)
+                    if c is not None and c[1] >= 1 and self.chains[c[0]].dst_group == g \
+                            and not self._is_reset_chain(c[0]):
+                        gids.add(self._sync_group_id(c[0]))
+                    elif s in derived and self.dom_group(s) == g:
+                        gids.add(derived[s])
+                    else:
+                        gids.add(None)
+                if len(gids) == 1 and None not in gids:
+                    new[f.uid] = gids.pop()
+            derived.update(new)
+        return derived
+
     def _reconvergence(self):
         nl = self.nl
+        derived = self._delayed_copies()
         for f in nl.flops.values():
             if f.uid not in self.flop_domain or f.uid in self.chain_of:
                 continue
             # synchronous-reset pins are excluded: a synchronized reset combined with
             # synchronized data is not a reconvergence hazard
-            data = set()
-            for b in f.d:
-                data |= nl.sources(b)
+            data, _ctrl = self._flop_sources(f)
             if f.en is not None:
                 data |= nl.sources(f.en)
             ids = {}
             for s in data:
+                if s in derived and self.dom_group(s) == self.dom_group(f.uid):
+                    ids.setdefault(derived[s], set()).add(s)
+                    continue
                 c = self.chain_of.get(s)
                 if c is None or c[1] < 1 or self._is_reset_chain(c[0]):
                     continue
@@ -587,6 +625,7 @@ class Analysis:
         for (src, g), cs in by_src.items():
             if len(cs) < 2:
                 continue
+            cs.sort(key=lambda c: nl.flops[c.stages[0]].name)
             stage1 = nl.flops[cs[0].stages[0]]
             self._add("SYNC_DIVERGENCE", stage1, [src], cs[0].src_group, g,
                       f"'{nl.label(src)}' is synchronized {len(cs)} times into {g} "

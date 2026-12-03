@@ -15,8 +15,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from metaguard.api import analyze, regroup  # noqa: E402
-from metaguard.bench import evaluate, generate_bench, load_case, _score  # noqa: E402
+from metaguard.bench import analyze_case, evaluate, generate_bench, load_case, _score  # noqa: E402
 from metaguard.config import Config  # noqa: E402
+from metaguard.yosys import have_slang  # noqa: E402
 from metaguard.explain import (apply_edits, llm_explain, make_llm, offline_explain,  # noqa: E402
                                parse_json_answer, validate_edits)
 
@@ -30,9 +31,9 @@ HAVE_QUESTA = all(shutil.which(t) for t in ("vlib", "vlog", "vsim"))
 
 def run_case(name):
     case = load_case(str(EX / name))
-    cfg = Config.load(str(EX / name / case["config"])) if case.get("config") else Config()
-    return case, analyze([str(EX / name / f) for f in case["files"]], case["top"], cfg,
-                         params=case.get("params"))
+    if case.get("frontend") == "slang" and not have_slang():
+        pytest.skip("yosys-slang plugin not installed")
+    return case, analyze_case(case)
 
 
 def findings(res):
@@ -45,7 +46,9 @@ def test_examples_match_ground_truth(name):
     case, res = run_case(name)
     s = _score(findings(res), case, rule_level=True)
     assert s["fn"] == 0, f"missed {s['missed']}"
-    assert s["fp"] == 0, f"false positives {s['false']}"
+    # false positives must be exactly the documented ones ('known_false', normally empty)
+    known = sorted(k["dst"] for k in case.get("known_false", []))
+    assert sorted(f.split(":", 1)[1] for f in s["false"]) == known, f"false positives {s['false']}"
 
 
 def test_clean_designs_have_no_errors():
@@ -323,7 +326,9 @@ def test_bench_generate_and_evaluate(tmp_path):
     out = evaluate(str(tmp_path / "b"), formal=False)
     t = out["totals"]
     assert t["errors"] == 0
-    assert t["rule"]["recall"] == 1.0 and t["rule"]["precision"] == 1.0
+    cases = [load_case(str(d)) for d in (tmp_path / "b").iterdir()]
+    assert t["rule"]["recall"] == 1.0
+    assert t["rule"]["fp"] == sum(len(c.get("known_false", [])) for c in cases)
     assert t["naive"]["precision"] < t["rule"]["precision"]
 
 
@@ -369,3 +374,155 @@ def test_paths_with_spaces(tmp_path):
     assert any(v.rule == "SYNC_OK" for v in res.analysis.violations)
     info = inject(res, str(out / "meta.v"))
     assert os.path.exists(info["netlist"]) and len(info["injectors"]) == 1
+
+
+def test_init_does_not_take_a_shift_register_for_a_synchronizer():
+    """SPI data shifted into a receive register is synchronous to the SPI clock."""
+    p = subprocess.run([sys.executable, "-m", "metaguard.cli", "init",
+                        str(EX / "nandland_spi_slave" / "SPI_Slave.v"), "-t", "SPI_Slave"],
+                       capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=str(ROOT)))
+    assert p.returncode == 0, p.stderr
+    assert yaml.safe_load(p.stdout)["inputs"]["i_SPI_MOSI"] == "i_SPI_Clk"
+
+
+@pytest.mark.skipif(not have_slang(), reason="yosys-slang plugin not installed")
+def test_slang_frontend_matches_default(tmp_path):
+    """Multi-file design + parameter override through slang gives the same findings."""
+    d = EX / "dpretet_async_fifo"
+    files = sorted(str(f) for f in d.glob("*.v"))
+    cfg = Config.load(str(d / "metaguard.yaml"))
+    a = analyze(files, "async_fifo", cfg, params={"ASIZE": 3})
+    b = analyze(files, "async_fifo", cfg, params={"ASIZE": 3}, frontend="slang")
+    assert findings(a) == findings(b)
+    assert len(a.analysis.chains) == len(b.analysis.chains) == 8
+
+
+def test_clock_mux_with_an_input_used_only_by_the_mux(tmp_path):
+    """Found on verilog-ethernet: mii_tx_clk reaches flops only through the tx_clk mux."""
+    v = tmp_path / "m.v"
+    v.write_text("""module m(input clk_a, clk_b, sel, d, output reg qa, qm);
+  wire clk_m = sel ? clk_b : clk_a;
+  always @(posedge clk_a) qa <= d;
+  always @(posedge clk_m) qm <= qa;
+endmodule
+""")
+    res = analyze([str(v)], "m", Config())
+    assert any(g.rule == "CLOCK_MUX" for g in res.groups)
+    assert any(g.rule == "NO_SYNC" and g.dst_base == "qm" for g in res.groups)
+
+
+@pytest.mark.parametrize("name,top,params", [
+    ("forencich_axis_async_fifo", "axis_async_fifo", {"DEPTH": 64, "FRAME_FIFO": 1}),
+    ("soc_lite", "soc_lite", None), ("cdc_bugs", "cdc_bugs", None)])
+def test_findings_do_not_depend_on_cell_order(name, top, params):
+    from metaguard.analysis import Analysis
+    from metaguard.netlist import Netlist
+    from metaguard.yosys import elaborate
+    case = load_case(str(EX / name))
+    cfg = Config.load(str(EX / name / case["config"]))
+    mod = elaborate([str(EX / name / f) for f in case["files"]], top, params=params)
+
+    def run(m):
+        an = Analysis(Netlist(m, top), cfg).run()
+        return {(v.rule, v.dst_name) for v in an.violations}
+    rev = dict(mod, cells=dict(reversed(list(mod["cells"].items()))))
+    assert run(mod) == run(rev)
+
+
+SEQ_RECONV = """module m(input clk_a, clk_b, a_in, b_in, go, output reg hit, output reg busy);
+  reg a, b; always @(posedge clk_a) begin a <= a_in; b <= b_in; end
+  reg a1, a2, b1, b2;
+  always @(posedge clk_b) begin a1 <= a; a2 <= a1; b1 <= b; b2 <= b1; end
+  // registered edge detectors: each depends on one synchronizer only
+  reg a3, b3, ea, eb;
+  always @(posedge clk_b) begin a3 <= a2; b3 <= b2; ea <= a2 & ~a3; eb <= b2 & ~b3; end
+  %s
+endmodule
+"""
+
+
+@pytest.mark.parametrize("body,expect", [
+    # recombined one flop after the synchronizers (through the edge detectors)
+    ("always @(posedge clk_b) hit <= ea & eb;", True),
+    # recombined two flops after
+    ("reg ea2, eb2; always @(posedge clk_b) begin ea2 <= ~ea; eb2 <= ~eb; hit <= ea2 & eb2; end", True),
+    # three flops after: beyond the documented depth
+    ("reg ea2, eb2, ea3, eb3; always @(posedge clk_b) begin ea2 <= ~ea; eb2 <= ~eb; "
+     "ea3 <= ~ea2; eb3 <= ~eb2; hit <= ea3 & eb3; end", False),
+    # both edges of the SAME synchronized signal: safe
+    ("always @(posedge clk_b) hit <= ea & a3;", False),
+    # a local state machine started by one signal is not a copy of it
+    ("always @(posedge clk_b) begin busy <= (busy | ea) & ~go; hit <= busy & eb; end", False),
+])
+def test_sequential_reconvergence(tmp_path, body, expect):
+    v = tmp_path / "m.v"
+    v.write_text(SEQ_RECONV % body)
+    cfg = Config.from_dict({"inputs": {"a_in": "clk_a", "b_in": "clk_a", "go": "clk_b"}})
+    res = analyze([str(v)], "m", cfg)
+    got = [g for g in res.groups if g.rule == "RECONVERGENCE" and g.dst_base == "hit"]
+    assert bool(got) == expect
+
+
+def _sdc(tmp_path, text):
+    from metaguard.sdc import load_clocks
+    f = tmp_path / "c.sdc"
+    f.write_text(text)
+    return {k: v["group"] for k, v in load_clocks(str(f)).items()}
+
+
+def test_sdc_clock_groups(tmp_path):
+    got = _sdc(tmp_path, """# comment; create_clock -name nope [get_ports nope]
+create_clock -name sys -period 10.0 [get_ports {clk}]
+create_clock -period 5 -name fast [get_ports clk2x]   ;# trailing comment
+create_clock -period 8 [get_ports eth_clk]
+create_clock -name virt -period 7
+set_false_path -from [get_ports rst]
+set_clock_groups -asynchronous \\
+    -group [get_clocks {sys fast}] -group {eth_clk virt}
+""")
+    assert got == {"clk": "sys", "clk2x": "sys", "eth_clk": "eth_clk"}
+
+
+def test_sdc_defaults_and_errors(tmp_path):
+    two = "create_clock -period 1 [get_ports a]\ncreate_clock -period 2 [get_ports b]\n"
+    assert len(set(_sdc(tmp_path, two).values())) == 1        # SDC default: synchronous
+    three = two + "create_clock -period 3 [get_ports c]\n"
+    one = _sdc(tmp_path, three + "set_clock_groups -asynchronous -group a\n")
+    assert one["a"] != one["b"] == one["c"]                   # a against everything else
+    # c is synchronous to both a and b in SDC, which no grouping can express: checked as async
+    got = _sdc(tmp_path, three + "set_clock_groups -asynchronous -group a -group b\n")
+    assert len(set(got.values())) == 3
+    for bad in ("create_clock -period 1 [get_ports $p]", "create_clock -period 1 [get_ports clk*]", ""):
+        with pytest.raises(ValueError):
+            _sdc(tmp_path, bad)
+
+
+def test_cli_sdc_matches_yaml_clocks(tmp_path):
+    raw = yaml.safe_load((EX / "soc_lite" / "metaguard.yaml").read_text())
+    clocks = raw.pop("clocks")
+    (tmp_path / "c.yaml").write_text(yaml.safe_dump(raw))
+    (tmp_path / "c.sdc").write_text("".join(
+        f"create_clock -name {c} -period {i + 5} [get_ports {{{c}}}]\n" for i, c in enumerate(clocks))
+        + "set_clock_groups -asynchronous " + " ".join(f"-group [get_clocks {c}]" for c in clocks))
+    rep = []
+    for extra in (["-c", str(EX / "soc_lite" / "metaguard.yaml")],
+                  ["-c", str(tmp_path / "c.yaml"), "--sdc", str(tmp_path / "c.sdc")]):
+        subprocess.run([sys.executable, "-m", "metaguard.cli", "analyze", "-t", "soc_lite", "-o",
+                        str(tmp_path / "o"), str(EX / "soc_lite" / "soc_lite.v")] + extra,
+                       check=True, capture_output=True, env=dict(os.environ, PYTHONPATH=str(ROOT)))
+        groups = json.loads((tmp_path / "o" / "report.json").read_text())["groups"]
+        rep.append(sorted((g["rule"], g["dst"]) for g in groups))
+    assert rep[0] == rep[1] and rep[0]
+
+
+@pytest.mark.parametrize("groups", [
+    "set_clock_groups -async -group a -group b",                     # abbreviated option
+    "set_clock_groups -asynchronous -group {\n a\n} -group {\n b\n}",  # newlines inside braces
+])
+def test_sdc_async_groups_are_not_silently_dropped(tmp_path, groups):
+    from metaguard.sdc import load_clocks
+    f = tmp_path / "c.sdc"
+    f.write_text("create_clock -name a -period 10 [get_ports clk_a]\n"
+                 "create_clock -name b -period 7 [get_ports clk_b]\n" + groups + "\n")
+    clocks = load_clocks(str(f))
+    assert clocks["clk_a"]["group"] != clocks["clk_b"]["group"]

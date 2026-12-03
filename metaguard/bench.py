@@ -33,7 +33,7 @@ import yaml
 
 from .api import analyze, regroup
 from .config import Config
-from .yosys import run_yosys_script, ys_path
+from .yosys import have_slang, run_yosys_script, ys_path
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 OPERATORS = ["REMOVE_STAGE", "ADD_COMB", "TAP_STAGE1", "DUP_SYNC", "RAW_RESET"]
@@ -51,6 +51,14 @@ def load_case(d: str) -> dict:
     case.setdefault("expected", [])
     case.setdefault("allowed", [])
     return case
+
+
+def analyze_case(case: dict):
+    """Run the analysis exactly as the case's expected.yaml describes it."""
+    d = Path(case["dir"])
+    cfg = Config.load(str(d / case["config"])) if case.get("config") else Config()
+    return analyze([str(d / f) for f in case["files"]], case["top"], cfg,
+                   params=case.get("params"), frontend=case.get("frontend", "verilog"))
 
 
 def _base(name: str) -> str:
@@ -243,14 +251,15 @@ def generate_bench(outdir: str, seed: int = 1, per_op: int = 4,
     n = 0
     for d in sorted(p for p in src.iterdir() if (p / "expected.yaml").exists()):
         case = load_case(str(d))
+        if case.get("frontend") == "slang" and not have_slang():
+            print(f"skipping {d.name}: needs the yosys-slang plugin")
+            continue
         dst = os.path.join(outdir, f"hand_{d.name}")
         shutil.copytree(d, dst)
         n += 1
         if not case.get("mutate", True):
             continue
-        files = [str(d / f) for f in case["files"]]
-        cfg = Config.load(str(d / case["config"])) if case.get("config") else Config()
-        res = analyze(files, case["top"], cfg, params=case.get("params"))
+        res = analyze_case(case)
         sites = _clean_sites(res, case)
         for op in OPERATORS:
             pool = sites["regs"] if op == "RAW_RESET" else sites["chains"]
@@ -332,10 +341,8 @@ def evaluate(benchdir: str, formal: bool = False) -> dict:
         if not (d / "expected.yaml").exists():
             continue
         case = load_case(str(d))
-        files = [str(d / f) for f in case["files"]]
-        cfg = Config.load(str(d / case["config"])) if case.get("config") else Config()
         try:
-            res = analyze(files, case["top"], cfg, params=case.get("params"))
+            res = analyze_case(case)
             if formal:
                 from .formal import check_multibit
                 res.formal = check_multibit(res, outdir=str(d / "formal_run"))
