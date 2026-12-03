@@ -24,7 +24,7 @@ export PATH="/c/Users/<user>/AppData/Local/Programs/Python/Python311/Scripts:/c/
 | Questa Sim | vsim 2024.1 (2024.02) | C:/questasim64_2024.1/win64 |
 | Quartus Prime | **Lite 17.1.0 Build 590** | C:/intelFPGA_lite/17.1 (the `24.1std` folder only has licences, no binaries) |
 | Vivado | **not installed** | — |
-| Verilator | **not usable** (see open issues) | — |
+| Verilator | not on Windows; 5.020 in WSL Ubuntu 24.04 (found in Step 7) | WSL |
 
 Install: `pip install -e ".[test]"` (ok).
 
@@ -230,3 +230,111 @@ the synchronized reset released" (reset sequencing).
   synchronizer mutants: the mutators only use 2-stage chains (removing a stage from my 3-stage
   toggle synchronizers would still leave a valid synchronizer), and the other chains are an
   input or Gray buses.
+
+## Step 4 — Comparison with Quartus (2026-12-03)
+
+**What Quartus Prime Lite 17.1 has:** Design Assistant with CDC rules D101 (not synchronized), D102 (several
+synchronized bits may not be aligned), D103 (incorrectly synchronized) and reset rules R101 to R105. No dedicated CDC tool.
+
+Command, where `<bench>` is the output of `metaguard bench generate` (13 min 17 s, 62 cases, 0 errors):
+```
+python scripts/compare_quartus.py --bench <bench> --work <dir> --jobs 6
+tool / metric (location-level)             TP   FP   FN    prec  recall      F1
+MetaGuard                                  82    7    0   0.921   1.000   0.959
+Quartus Design Assistant (strict)          71  190   11   0.272   0.866   0.414
+Quartus Design Assistant (relaxed)         66   47   16   0.584   0.805   0.677
+```
+Full output: `docs/results/quartus_comparison.txt`. The scoring rules are at the top of the script.
+
+The first complete run was **wrong and is not used** (strict: 42 of 65 found, 13 cases not run). Both causes were in our script:
+- **Names.** Quartus may report a register under another of its names (`u_r2w.d` for `rptr`). That scored a correct
+  hit as a miss plus a false alarm. Every alias is now resolved.
+- **Crashes.** Quartus stops with an internal error on names with brackets, such as `\u_fir.coef[0] `, which Yosys
+  writes for arrays. The script now renames them. (First guess, per-bit memory writes, was wrong: removed.)
+
+The SPI slave and the Ethernet MAC contain Verilog that Quartus rejects, so it got the same design flattened by Yosys.
+
+**Review of the 47 relaxed Quartus findings that match no label: none is a real bug.** 35 are data behind a handshake or
+FIFO, 10 are reset synchronizer stages in the Forencich FIFO, 1 is a 3-flop synchronizer behind a clock mux, and 1 is a
+two-toggle status bus that MetaGuard also flags wrongly.
+
+The other 143 strict findings were excluded by rule, **not reviewed one by one**: 139 R102 on resets that the config declares
+`synchronized: true`, and 4 D102 that name the synchronizers of a labelled RECONVERGENCE.
+
+**What Quartus missed (16):** SYNC_DIVERGENCE 5, RECONVERGENCE 5, RDC_CROSSING 3, NO_SYNC from an input pin 2, CLOCK_MUX 1.
+
+## Step 5 — Designs written by other people (2026-12-03)
+
+Added unmodified, each with source, commit and licence: `zipcpu_afifo`, `dpretet_async_fifo`, `nandland_spi_slave`,
+`forencich_uart`, `forencich_eth_mac_1g`. Verdicts on every finding are in each folder's README.
+
+Expected findings for the dpretet FIFO, the SPI slave and the MAC were written before running MetaGuard
+(`docs/results/predictions_before_analysis.md`). The other two had been analysed in the previous session.
+
+**MetaGuard bugs found by these designs, all fixed with a test:**
+1. A clock that reaches flops only through a mux was dropped, so CLOCK_MUX and its crossings were missed (Ethernet MAC).
+2. The verdict depended on netlist cell order: a safe handshake became NO_SYNC if its data register came first (MAC, with slang).
+   SYNC_DIVERGENCE also named a different copy.
+3. `init` took an SPI shift register for a synchronizer and proposed `async`.
+4. `--frontend slang` never loaded the plugin and read files one by one.
+
+**Known false alarms: 7, all in the Ethernet MAC.** They are listed as `known_false`, count as false positives in the score,
+and the tests fail if any other false alarm appears.
+
+```
+metaguard bench generate --dir <b> && metaguard bench evaluate --dir <b>
+CDC-Bench: 62 cases (0 errors), formal=off
+MetaGuard rule-level     82    7    0   0.921   1.000  0.959
+naive baseline (loc.)    42  211   40   0.166   0.512  0.251
+```
+With `--formal`:
+```
+CDC-Bench: 62 cases (0 errors), formal=on
+metric                   TP   FP   FN    prec  recall     F1
+MetaGuard rule-level     82    7    0   0.921   1.000  0.959
+MetaGuard location       82    7    0   0.921   1.000  0.959
+naive baseline (loc.)    42  211   40   0.166   0.512  0.251
+(7 min 51 s)
+```
+
+## Step 6 — Limitations (2026-12-03)
+
+a) **Sequential reconvergence.** RECONVERGENCE now follows a synchronized signal for up to 2 flops, while they depend on that
+   signal alone. No new finding on any example.
+b) **SDC import.** `--sdc file.sdc` (`metaguard/sdc.py`). The final review found that `-async` (short form) and groups split over
+   several lines were silently ignored, which would have hidden crossings. Fixed, with tests that failed first.
+c) **Performance**, `scripts/perf.py forencich_eth_mac_1g AXIS_DATA_WIDTH=64 TX_FIFO_DEPTH=4096 RX_FIFO_DEPTH=4096`
+   (1100 flop bits, mean of 20 runs, Yosys not included):
+
+   | | CPU time | Flops/s |
+   |---|---|---|
+   | Before | 0.69 s, 0.74 s | 1605, 1488 |
+   | Fully memoised `sources()`, as planned | 0.72 s, 0.72 s | 1530, 1522 |
+   | Per-flop cache only | 0.66 s, 0.69 s | 1666, 1602 |
+   | Both of these | 0.70 s, 0.71 s | 1573, 1552 |
+   | Per-cell cache in `_flop_sources()` (kept) | 0.56 s, 0.57 s, 0.55 s | 1966, 1942, 2017 |
+
+   Memoising `sources()` did not help. The time went into repeating the same walk for every bit of a memory.
+   On smaller designs the speed is unchanged.
+
+## Step 7 — Publish-ready repository (2026-12-03)
+
+- **CI would have failed on GitHub.** Its commands were run in WSL Ubuntu 24.04 (Yosys 0.33, Verilator 5.020), from a clean copy:
+  - the generated SVA file had a comment starting with "Verilator", which Verilator reads as a command (introduced in Step 2);
+  - `sby` needs the Python package `click`, which CI did not install.
+
+  Both are fixed. Result: `49 passed, 4 skipped` (no Questa or slang there). This also closes the open Verilator item from Step 1.
+  That run was before the last SDC fix (2 more tests). On Windows, the final code gives `54 passed, 1 skipped` (Verilator).
+- The HTML report was not written as UTF-8 on Windows, which garbled "…". Fixed.
+- `ruff check .` passes and runs in CI. It checks for real errors only; nothing was reformatted.
+- Added the README, `examples/README.md`, the badge and a screenshot (taken with headless Edge).
+
+## Step 8 — Write-up (2026-12-03)
+
+`docs/report_chapter.md`, `docs/demo_script.md` and `docs/interview_notes.md`. Every demo command was run and gave the stated result.
+The literature survey is a placeholder in the report.
+
+## Open issues
+- The GitHub account to publish under needs confirming: `gh` is logged in as `Haseeb-maverick`, and the README uses that name.
+- No comparison with a dedicated CDC tool.
+- On the Ethernet MAC, the formal check of the FIFO pointers is inconclusive.
