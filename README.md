@@ -130,9 +130,12 @@ synchronizer or reset on purpose.
 | **MetaGuard** | 82 | 6 | 0 | 0.93 | 1.00 |
 | Quartus Prime 17.1 Design Assistant, adjusted | 66 | 47 | 16 | 0.58 | 0.81 |
 | Quartus Prime 17.1 Design Assistant, raw | 71 | 190 | 11 | 0.27 | 0.87 |
+| cdc-auto-tool 5.0.3, best case (one declaration per line) | 7 | 36 | 75 | 0.16 | 0.09 |
+| cdc-auto-tool 5.0.3, files unchanged | 3 | 14 | 79 | 0.18 | 0.04 |
 | "Every crossing is a bug" baseline | 42 | 211 | 40 | 0.17 | 0.51 |
 
-With `--formal` the totals are the same.
+With `--formal` the totals are the same. The cdc-auto-tool rows count its `--check` findings. Adding its
+edge-case detector adds false alarms only (37 and 67), with no further bugs found.
 
 **Designs written by other people** are the fairer test, because most other cases were built by
 MetaGuard's own author:
@@ -141,6 +144,7 @@ MetaGuard's own author:
 |---|---|---|---|
 | **MetaGuard** | 5 | 6 | 0 |
 | Quartus, adjusted | 3 | 6 | 2 |
+| cdc-auto-tool, best case | 2 | 17 | 3 |
 
 All 6 false alarms come from one design, the Ethernet MAC. They are
 [harmless reconvergence, waived in its config](examples/forencich_eth_mac_1g/README.md#ethernet-mac-findings);
@@ -159,12 +163,38 @@ Notes on these numbers:
   was a real bug. The other 143 raw ones were not reviewed one by one: 139 are resets that the config declares
   as already synchronized, and 4 are reconvergence reports.
   See the [full table](docs/results/quartus_comparison.txt).
-- **Not compared:** Vivado `report_cdc`, Questa CDC and SpyGlass.
+- **cdc-auto-tool** reads the source text with regular expressions, one top module at a time. It does not
+  recognise escaped names, so it finds 2 of the 66 bugs in the mutants, which Yosys writes as flattened Verilog.
+  Its 36 unmatched findings were reviewed; none is a real bug. They are mostly stages of correct
+  synchronizers and data behind handshakes. Method, evidence and the full review:
+  [cdc_auto_tool_review.md](docs/results/cdc_auto_tool_review.md).
+- **Not compared:** Vivado `report_cdc` (not installed here), Questa CDC and SpyGlass.
 
 **Metastability injection.** On `reconvergence`, normal simulation passes and 20 of 20 injected seeds fail.
 On the correct FIFO, pulse synchronizer, UART and FIR designs, all 20 seeds pass.
 
 **Speed.** The largest configuration tried, the Ethernet MAC with a 64-bit bus, takes about 0.6 s of CPU after Yosys.
+
+## Related open-source tools
+
+MetaGuard is not the first open-source CDC checker. The tools below were read or run on 2026-12-11.
+"Measured here" is on CDC-Bench, the 62 cases above.
+
+| Tool | Input | Synchronizer recognition | Reset checks | Formal | Fixes | Published accuracy | Measured here |
+|---|---|---|---|---|---|---|---|
+| [cdc-auto-tool](https://pypi.org/project/cdc-auto-tool/) 5.0.3 | Regular expressions on the source, top module only | Instances named `cdc_synchronizer`, fixed register names, or an attribute | Async reset, by reset name only | No | Inserts bridges and constraints; the CLI does not re-check them | None | 3 to 7 of 82 found |
+| [Bedrock `cdc_snitch`](https://berkeleylab.github.io/Bedrock/_gen_md/build-tools/cdc_snitch_md.html) (LBNL) | Yosys JSON netlist | None: intentional crossings are marked with an attribute, and their design is not checked | Flops with asynchronous inputs are not checked | No | No | None | Not run |
+| [OpenCDC](https://fossunited.org/hack/fosshack26/p/6r2q817j82) ([repo](https://github.com/aashishniranjanb/OpenCDC)), FOSS Hack 2026 | Yosys JSON netlist | None yet: `checker.py` reports every direct flop-to-flop net between two clocks; README status "initial scaffold" | Listed on the hackathon page, not in the code | No | No | None | Not run |
+| [Vivado `report_cdc`](https://docs.amd.com/r/2025.2-English/ug906-vivado-design-analysis/Understanding-the-Clock-Domain-Crossings-Report-Rules) (closed source) | Vivado design | Yes: rules CDC-1 to CDC-26 | Async clear/preset synchronization (CDC-7 to CDC-9) | No | No | None | Not run (not installed) |
+| Quartus Prime 17.1 Design Assistant (closed source) | Quartus synthesis netlist | D101 to D103 | R101 to R105 | No | No | None | 66 of 82, 47 false alarms (adjusted) |
+| **MetaGuard** | Yosys netlist | Chains, handshakes, FIFOs, reset synchronizers | Unsynchronized release, domain mismatch, reset from logic, RDC | SymbiYosys | Suggested by an LLM, accepted only after re-analysis | This table | 82 of 82, 6 false alarms |
+
+**What is distinctive** is the combination, not any single part:
+- analysis of the Yosys netlist rather than the source text;
+- SymbiYosys proofs of Gray coding, run as PDR, BMC and a cover check;
+- reset-domain-crossing rules;
+- LLM fixes accepted only after MetaGuard re-analyses them;
+- a labelled benchmark with measured precision and recall, on which other tools are scored the same way.
 
 ## How it works
 

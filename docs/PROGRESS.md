@@ -393,7 +393,52 @@ in a new virtual environment (`/tmp/ci_venv`) with no Windows tools on `PATH`.
 
 Changes to `ci.yml`: Python 3.12 (as in Ubuntu 24.04), `sby` installed without `sudo`, and a step that prints tool versions.
 
+## Ethernet MAC false alarms: re-check (2026-12-11)
+
+Already done in `360d5c1` (above). Re-verified:
+```
+python -m pytest -q                      -> 66 passed, 1 skipped
+metaguard bench evaluate --dir <bench>   -> MetaGuard rule-level 82 6 0 0.932 1.000 0.965
+```
+
+## Related tools: cdc-auto-tool (2026-12-11)
+
+`pip download cdc-auto-tool --no-deps` gave `cdc_auto_tool-5.0.3-py3-none-any.whl`. It was read, then installed only
+into its own venv. Its PyPI homepage (`github.com/RKPratibha/cdc_auto_tool`) returns 404. Findings, with file:line
+evidence: `docs/results/cdc_auto_tool_review.md`. In short:
+- it reads the source with regular expressions, top module only, and treats every distinctly named clock as asynchronous;
+- it recognises synchronizers only by instance or register name, and its Gray-code check goes by name;
+- no RDC rules and no formal check;
+- as installed, `injector.py` and `meta_emulator.py` fail to import (non-package imports), so the CLI never re-checks its fixes;
+- it publishes no accuracy figures.
+
+```
+python scripts/compare_cdc_auto_tool.py --bench <bench> --python <venv python> --work <w> [--split-decls]
+                                           TP   FP   FN    prec  recall
+files unchanged, parser (--check)           3   14   79   0.176   0.037
+files unchanged, + edge cases               3   37   79   0.075   0.037
+one declaration per line, parser            7   36   75   0.163   0.085
+one declaration per line, + edge cases      7   67   75   0.095   0.085
+```
+(`PYTHONIOENCODING=utf-8`: its CLI prints emoji and crashes on the Windows console otherwise.) All 36 unmatched parser
+findings of the best case were checked against the RTL: none is a real bug. It found no labelled bug that MetaGuard
+missed. Full output: `docs/results/cdc_auto_tool_comparison.txt`.
+
+Also read: the Bedrock `cdc_snitch` documentation, the OpenCDC FOSS Hack 2026 page and its repository (`checker.py`), and
+Vivado UG906's report_cdc rules. The Intel Design Assistant documentation URL redirected to a 404 page, so the Quartus
+row cites our own run only. README and report: new "Related open-source tools" table and contribution statement, and
+report section 2 now holds the placeholder `<<PASTE LITERATURE SURVEY HERE>>` plus section 2.1. No "first" claim
+existed, but report section 1 implied one, and it was reworded.
+
+`python -m ruff check .` -> All checks passed. `python -m pytest -q` -> 66 passed, 1 skipped.
+
+## Vivado (2026-12-11)
+
+Not installed: `which vivado` finds nothing, nor do `C:/Xilinx`, `C:/AMD`, `/tools/Xilinx` or `/opt/Xilinx` (Windows and
+WSL Ubuntu); the uninstall registry has only "Xilinx ECM driver". The Vivado comparison is skipped. Whether the free
+Vivado ML Standard edition includes `report_cdc` was not confirmed from AMD's pages.
+
 ## Open issues
 - The GitHub account to publish under needs confirming: `gh` is logged in as `Haseeb-maverick`, and the README uses that name.
-- No comparison with a dedicated CDC tool.
+- No comparison with a mature dedicated CDC tool (Vivado not installed). cdc-auto-tool was compared.
 - On the Ethernet MAC, the formal check of the FIFO pointers is inconclusive.

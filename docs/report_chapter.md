@@ -15,11 +15,51 @@ These bugs are hard to find for two reasons:
 - **Simulation hides them.** RTL simulation has no setup or hold times, so a flip-flop always captures a clean value.
 - **Hardware shows them rarely.** A failure depends on clock phase, temperature and voltage, so it looks random.
 
-Commercial CDC checkers exist, but they are expensive. MetaGuard does the same kind of analysis with free tools.
+Commercial CDC checkers exist, but they are expensive. A few open-source checkers exist too (section 2.1). MetaGuard
+builds on free tools, and its contribution is the combination described in section 2.2, not being the first.
 
 ## 2. Related work
 
-> **Placeholder.** Insert the separate literature survey here.
+<<PASTE LITERATURE SURVEY HERE>>
+
+### 2.1 Open-source and vendor CDC tools
+
+These tools were read or run on 2026-12-11. Only pages that were opened are cited.
+
+- **cdc-auto-tool 5.0.3** ([PyPI](https://pypi.org/project/cdc-auto-tool/)). A Python tool that finds crossings and
+  inserts synchronizer "bridges". Its source (the PyPI wheel; the GitHub repository it links to returns 404) shows that
+  it reads the source text with regular expressions, one top module at a time. It treats every distinctly named clock as
+  asynchronous. It recognises a synchronizer only as an instance named `cdc_synchronizer`, a register from a fixed list
+  of names, or an attribute. Its Gray-code check is based on signal names. It has no formal check and no
+  reset-domain-crossing rules. As installed from PyPI, its CLI does not re-check its own fixes. It publishes no accuracy
+  figures. Section 5.3 scores it on CDC-Bench; the details are in
+  [cdc_auto_tool_review.md](results/cdc_auto_tool_review.md).
+- **Bedrock `cdc_snitch`** ([documentation](https://berkeleylab.github.io/Bedrock/_gen_md/build-tools/cdc_snitch_md.html)),
+  from Lawrence Berkeley National Laboratory. A Python script that reads Yosys's JSON netlist and labels each register
+  OK1, OKX/CDC or BAD. Intentional crossings are marked with an attribute. The page states that the tool cannot know
+  whether those crossings are designed correctly, that flops with asynchronous inputs are not checked, and that
+  dual-port memories are ignored.
+- **OpenCDC** ([FOSS Hack 2026 page](https://fossunited.org/hack/fosshack26/p/6r2q817j82),
+  [repository](https://github.com/aashishniranjanb/OpenCDC)). A hackathon project that also reads Yosys JSON netlists.
+  The page lists missing synchronizers and async reset crossings as targets. At the time of reading, the repository
+  README said "Initial scaffold complete". Its `checker.py` reports every net that goes directly from a flop in one
+  clock to a flop in another, with no synchronizer recognition yet.
+- **Vivado `report_cdc`**
+  ([UG906, report rules](https://docs.amd.com/r/2025.2-English/ug906-vivado-design-analysis/Understanding-the-Clock-Domain-Crossings-Report-Rules)).
+  A closed-source, structural CDC report with rules CDC-1 to CDC-26. Among them are unsynchronized single- and multi-bit
+  crossings, unsynchronized async clear/preset, combinational logic and fanout around synchronizers, and mux-controlled
+  crossings. It was not available for this work.
+- **Quartus Prime Design Assistant.** A closed-source checker with CDC rules D101 to D103 and reset rules R101 to R105
+  in the Lite 17.1 version used here (section 5.2).
+
+### 2.2 MetaGuard's contribution
+
+None of the parts is new on its own. The distinctive part is that they are combined and measured:
+- the analysis works on the Yosys netlist, not on the source text;
+- Gray coding of synchronized buses is proven with SymbiYosys (PDR, then BMC and a cover check);
+- it has reset-domain-crossing rules;
+- LLM-suggested fixes are accepted only after MetaGuard re-analyses them;
+- a labelled benchmark measures precision and recall, and other tools are scored on it the same way.
 
 ## 3. Architecture
 
@@ -101,6 +141,8 @@ CDC-Bench has 62 cases with 82 labelled bugs: 16 designs, and 46 mutants made by
 | MetaGuard | 82 | 6 | 0 | 0.93 | 1.00 |
 | Quartus Design Assistant, adjusted | 66 | 47 | 16 | 0.58 | 0.81 |
 | Quartus Design Assistant, raw | 71 | 190 | 11 | 0.27 | 0.87 |
+| cdc-auto-tool 5.0.3, best case (one declaration per line) | 7 | 36 | 75 | 0.16 | 0.09 |
+| cdc-auto-tool 5.0.3, files unchanged | 3 | 14 | 79 | 0.18 | 0.04 |
 | "Every crossing is a bug" baseline | 42 | 211 | 40 | 0.17 | 0.51 |
 
 With `--formal` the totals are the same.
@@ -118,7 +160,28 @@ CDC rules (D101 to D103) and five reset rules (R101 to R105). Each case got an S
 
 On the Ethernet MAC, Quartus raised fewer false alarms (4 against 6) but found 1 of the 2 real issues.
 
-### 5.3 Designs written by other people
+### 5.3 Comparison with cdc-auto-tool
+
+`scripts/compare_cdc_auto_tool.py` runs cdc-auto-tool 5.0.3 from its own virtual environment and scores it in the same
+way as Quartus:
+- location-level matching against the same labels;
+- the tool's crossing (a source signal and two clock names) mapped to the registers that read the signal in a
+  destination-clock block.
+
+The tool skips declarations that list several names (`reg [7:0] a, b;`), so a second run rewrites these one per line
+first. That run is its best case.
+
+- **Mutants:** 2 of 66 found. Yosys writes them as flattened Verilog with escaped names, which its regular expressions
+  do not match.
+- **Hand-written and third-party designs:** best case 5 of 21 labels found, for example both issues in the SPI slave.
+  It has no rules for synchronizer fan-out, duplicated synchronizers, reconvergence or reset-domain mismatch.
+- **Unmatched findings:** all 36 in the best case were checked against the RTL, and none is a real bug. Most are
+  stages of correct synchronizers or data behind a handshake. One comes from a clock name that appears only in a
+  comment.
+- **Where it could beat MetaGuard:** it found no labelled bug that MetaGuard missed. It does more than MetaGuard in
+  one respect: it inserts synchronizers and writes timing constraints, which MetaGuard leaves to the designer.
+
+### 5.4 Designs written by other people
 
 | Design | Real findings | False alarms |
 |---|---|---|
@@ -143,7 +206,7 @@ Testing on these designs also exposed three bugs in MetaGuard, all now fixed and
 The last six remain false alarms in the score, because the benchmark ignores waivers. A general rule to excuse them would
 be unsafe: a small test design with the same structure has a real bug.
 
-### 5.4 The UART and the FIR filter
+### 5.5 The UART and the FIR filter
 
 Both original designs have one clock, so two-clock versions were built around the unchanged source files.
 
@@ -155,11 +218,14 @@ Both original designs have one clock, so two-clock versions were built around th
 The FIR testbench found one real bug that MetaGuard has no rule for: the first sample was lost if it arrived
 before the FIFO's synchronized reset had released. The design now has a ready output.
 
-### 5.5 Threats to validity
+### 5.6 Threats to validity
 
 - The labels were written by the MetaGuard project. Only three designs had their expected findings written down before the tool ran.
 - The mutants break the same structures that MetaGuard looks for, which favours it.
-- Quartus Design Assistant is a general checker. A dedicated CDC tool would be a stronger comparison.
+- Quartus Design Assistant is a general checker, and cdc-auto-tool is an early regex-based tool. A mature dedicated CDC
+  tool, such as Vivado `report_cdc` or Questa CDC, would be a stronger comparison.
+- The mapping of cdc-auto-tool's findings to registers was written for this comparison. A different mapping could
+  change its numbers slightly. Its recall is limited mainly by what it parses, not by the mapping.
 
 ## 6. Limitations
 

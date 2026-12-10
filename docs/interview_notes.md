@@ -61,7 +61,8 @@ It never decides whether a crossing is safe, and each fix is re-analysed before 
 **14. How accurate is it, and can you trust that number?**
 On 82 labelled bugs it finds all of them, with 6 false alarms. Most labels are mine, and the mutants break
 structures the tool looks for, so that is optimistic. On six designs by other people it found all 5 real
-issues, again with 6 false alarms. I have not compared it with a dedicated CDC tool.
+issues, again with 6 false alarms. I have not compared it with a mature dedicated CDC tool. The open-source
+cdc-auto-tool, which reads the source with regular expressions, found 3 to 7 of the 82 on the same benchmark.
 
 **15. What was the hardest bug you found in your own tool?**
 A correct handshake was reported as an error, but only with one of the two Verilog frontends. The result

@@ -1,0 +1,63 @@
+cdc-auto-tool 5.0.3 (PyPI wheel cdc_auto_tool-5.0.3-py3-none-any.whl, uploaded 2026-04-09) on CDC-Bench, 2026-12-11.
+Installed in its own venv: python -m venv <venv> && <venv>/Scripts/pip install cdc_auto_tool-5.0.3-py3-none-any.whl
+Bench: metaguard bench generate --dir <bench> (62 cases). PYTHONIOENCODING=utf-8 (its CLI prints emoji and crashes on the Windows cp1252 console otherwise).
+
+$ python scripts/compare_cdc_auto_tool.py --bench <bench> --python <venv>/Scripts/python.exe --work <work>
+CDC-Bench: 62 cases (0 errors), split-decls=off
+tool / metric (location-level)             TP   FP   FN    prec  recall      F1
+cdc-auto-tool 5.0.3 (parser, --check)       3   14   79   0.176   0.037   0.061
+cdc-auto-tool 5.0.3 (+ edge cases)          3   37   79   0.075   0.037   0.049
+per operator (+ edge cases): cases TP FP FN
+  ADD_COMB          7    2    0    5
+  DUP_SYNC          7    0    0   12
+  RAW_RESET        18    0    0   28
+  REMOVE_STAGE      7    0    0    7
+  TAP_STAGE1        7    0    0    7
+  hand-written     16    1   37   20
+hand-written / third-party cases (+ edge cases):
+  hand_async_fifo                    top=async_fifo             TP 0 FP 0 FN 0  missed=[]
+  hand_async_fifo_binary             top=async_fifo_binary      TP 0 FP 0 FN 2  missed=['MULTIBIT_SYNC:u_r2w.meta', 'MULTIBIT_SYNC:u_w2r.meta']
+  hand_cdc_bugs                      top=cdc_bugs               TP 0 FP 0 FN 8  missed=['NO_SYNC:b_out0', 'COMB_BEFORE_SYNC:c_s1', 'SYNC_FANOUT:f_s1', 'RECONVERGENCE:b_out2', 'SYNC_DIVERGENCE:d1_s1', 'RECONVERGENCE:b_out3', 'MULTIBIT_SYNC:m_s1', 'NO_SYNC:b_out5']
+  hand_dpretet_async_fifo            top=async_fifo             TP 0 FP 0 FN 0  missed=[]
+  hand_fir_2clk                      top=fir_2clk               TP 0 FP 0 FN 0  missed=[]
+  hand_forencich_axis_async_fifo     top=axis_async_fifo        TP 0 FP 18 FN 0  missed=[]
+  hand_forencich_eth_mac_1g          top=eth_mac_1g_gmii_fifo   TP 0 FP 2 FN 2  missed=['CLOCK_MUX:', 'MULTIBIT_SYNC:speed_sync_reg_1']
+  hand_forencich_uart                top=uart                   TP 0 FP 0 FN 1  missed=['NO_SYNC:uart_rx_inst.rxd_reg']
+  hand_handshake                     top=handshake              TP 0 FP 0 FN 0  missed=[]
+  hand_nandland_spi_slave            top=SPI_Slave              TP 1 FP 2 FN 1  missed=['SYNC_FANOUT:r2_RX_Done']
+  hand_pulse_sync                    top=pulse_sync             TP 0 FP 0 FN 0  missed=[]
+  hand_reconvergence                 top=reconv                 TP 0 FP 0 FN 1  missed=['RECONVERGENCE:illegal']
+  hand_reset_bugs                    top=reset_bugs             TP 0 FP 0 FN 5  missed=['RESET_DOMAIN_MISMATCH:b_tmp', 'ASYNC_RESET_UNSYNC:qc', 'ASYNC_RESET_UNSYNC:qe', 'RESET_COMB:qe', 'RDC_CROSSING:qd']
+  hand_soc_lite                      top=soc_lite               TP 0 FP 0 FN 0  missed=[]
+  hand_uart_2clk                     top=uart_2clk              TP 0 FP 6 FN 0  missed=[]
+  hand_zipcpu_afifo                  top=afifo                  TP 0 FP 9 FN 0  missed=[]
+
+$ python scripts/compare_cdc_auto_tool.py --bench <bench> --python <venv>/Scripts/python.exe --work <work2> --split-decls
+CDC-Bench: 62 cases (0 errors), split-decls=on
+tool / metric (location-level)             TP   FP   FN    prec  recall      F1
+cdc-auto-tool 5.0.3 (parser, --check)       7   36   75   0.163   0.085   0.112
+cdc-auto-tool 5.0.3 (+ edge cases)          7   67   75   0.095   0.085   0.090
+per operator (+ edge cases): cases TP FP FN
+  ADD_COMB          7    2    0    5
+  DUP_SYNC          7    0    0   12
+  RAW_RESET        18    0    0   28
+  REMOVE_STAGE      7    0    0    7
+  TAP_STAGE1        7    0    0    7
+  hand-written     16    5   67   16
+hand-written / third-party cases (+ edge cases):
+  hand_async_fifo                    top=async_fifo             TP 0 FP 0 FN 0  missed=[]
+  hand_async_fifo_binary             top=async_fifo_binary      TP 0 FP 0 FN 2  missed=['MULTIBIT_SYNC:u_r2w.meta', 'MULTIBIT_SYNC:u_w2r.meta']
+  hand_cdc_bugs                      top=cdc_bugs               TP 1 FP 0 FN 7  missed=['COMB_BEFORE_SYNC:c_s1', 'SYNC_FANOUT:f_s1', 'RECONVERGENCE:b_out2', 'SYNC_DIVERGENCE:d1_s1', 'RECONVERGENCE:b_out3', 'MULTIBIT_SYNC:m_s1', 'NO_SYNC:b_out5']
+  hand_dpretet_async_fifo            top=async_fifo             TP 0 FP 0 FN 0  missed=[]
+  hand_fir_2clk                      top=fir_2clk               TP 0 FP 0 FN 0  missed=[]
+  hand_forencich_axis_async_fifo     top=axis_async_fifo        TP 0 FP 18 FN 0  missed=[]
+  hand_forencich_eth_mac_1g          top=eth_mac_1g_gmii_fifo   TP 0 FP 2 FN 2  missed=['CLOCK_MUX:', 'MULTIBIT_SYNC:speed_sync_reg_1']
+  hand_forencich_uart                top=uart                   TP 0 FP 0 FN 1  missed=['NO_SYNC:uart_rx_inst.rxd_reg']
+  hand_handshake                     top=handshake              TP 0 FP 1 FN 0  missed=[]
+  hand_nandland_spi_slave            top=SPI_Slave              TP 2 FP 12 FN 0  missed=[]
+  hand_pulse_sync                    top=pulse_sync             TP 0 FP 0 FN 0  missed=[]
+  hand_reconvergence                 top=reconv                 TP 0 FP 0 FN 1  missed=['RECONVERGENCE:illegal']
+  hand_reset_bugs                    top=reset_bugs             TP 2 FP 2 FN 3  missed=['ASYNC_RESET_UNSYNC:qc', 'ASYNC_RESET_UNSYNC:qe', 'RESET_COMB:qe']
+  hand_soc_lite                      top=soc_lite               TP 0 FP 10 FN 0  missed=[]
+  hand_uart_2clk                     top=uart_2clk              TP 0 FP 12 FN 0  missed=[]
+  hand_zipcpu_afifo                  top=afifo                  TP 0 FP 10 FN 0  missed=[]
