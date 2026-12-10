@@ -181,6 +181,8 @@ def _sby_file_entry(design_v: str, dirpath: str) -> str:
 def _run_sby(dirpath: str, name: str, design_v: str, top: str, mode: str, depth: int,
              solver: str, timeout: int, engine: Optional[str] = None, tag: str = "") -> dict:
     sby = find_sby()
+    # sby runs with cwd=dirpath, so a relative dirpath would be applied twice (`-o out --formal`)
+    dirpath = os.path.abspath(dirpath)
     engine = engine or f"smtbmc {solver}"
     cfg = f"""[options]
 mode {mode}

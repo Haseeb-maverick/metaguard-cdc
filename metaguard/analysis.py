@@ -409,8 +409,11 @@ class Analysis:
                 other = []
                 for who, pin in nl.fanout(cur.q):
                     tf = nl.flops.get(who)
+                    # same clock edge: a negedge stage after a posedge one leaves only half a
+                    # cycle to resolve, so it does not count as a further synchronizer stage
                     if (tf is not None and pin == "D" and tf.kind in ("ff", "latch")
                             and self.dom_group(who) == g and len(tf.d) == 1
+                            and tf.clk_pol == cur.clk_pol
                             and nl.direct_source(tf.d[0]) == cur.uid and who not in stages):
                         nxt.append(tf)
                     else:
@@ -481,13 +484,23 @@ class Analysis:
             sg = sgroups[0] if len(sgroups) == 1 else ",".join(sgroups)
             mem_srcs = {s for s in allsrc if s in nl.flops and nl.flops[s].kind == "mem"}
             # qualifier from a synchronized control signal (same dst domain)?
+            # A qualifier must gate the capture (enable, mux select, AND/OR), not be mixed into
+            # the data (XOR, arithmetic), and must not be a synchronized copy of the very data
+            # it qualifies (raw & synced copies of one signal is a bug, not a handshake).
             qual = []
             en_srcs = nl.sources(f.en) if f.en is not None else frozenset()
+            gating = None
             for s in data | en_srcs:
                 c = self.chain_of.get(s)
-                if c is not None and c[1] >= 1 and self.chains[c[0]].ok and \
-                        self.chains[c[0]].dst_group == g:
-                    qual.append(c[0])
+                if c is None or c[1] < 1 or not self.chains[c[0]].ok or \
+                        self.chains[c[0]].dst_group != g or self.chains[c[0]].src in a_data:
+                    continue
+                if s not in en_srcs:
+                    if gating is None:
+                        gating = frozenset().union(*(nl.gating_sources(b) for b in f.d))
+                    if s not in gating:
+                        continue
+                qual.append(c[0])
             if mem_srcs and mem_srcs == allsrc - {s for s in allsrc if s.startswith("in:")}:
                 ok_fifo = all(chain_groups.get((self.group_of(m), g), 0) and
                               chain_groups.get((g, self.group_of(m)), 0) for m in mem_srcs)

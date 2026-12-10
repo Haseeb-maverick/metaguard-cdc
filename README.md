@@ -17,8 +17,9 @@ It uses only free tools.
 | Assertions | Writes a `bind` file of CDC checks for your testbench | Questa, Verilator, VCS, Xcelium |
 | Metastability injection | Re-runs your testbench with random synchronizer delays | Icarus, Verilator, Questa |
 
-The LLM never decides whether a crossing is safe. Its edits are applied to copies and re-analysed
-before they are accepted.
+The LLM never decides whether a crossing is safe. Its edits are applied to copies and re-analysed.
+An edit is accepted only if the finding is gone, no new warning or error appears, and the crossing still
+exists in a form MetaGuard recognises as safe. Deleting the logic does not count as a fix.
 
 ## 60-second quick start
 
@@ -217,6 +218,8 @@ MetaGuard is not the first open-source CDC checker. The tools below were read or
 - **`CDC_STABLE` assertions** miss a source change that comes and goes between two destination clock edges.
 - **Questa** needs the generated wrapper as a second top: `vsim -c tb mg_cdc_bind_<top>`.
 - **`inject` and `sim`** use fixed parameters, so testbenches must not override them.
+- **Open review findings**, including FIFO pointers that are not tied to the memory, buses whose stages have
+  different names, and several clocks from one black box: [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md).
 
 ## Cite
 

@@ -594,3 +594,135 @@ def test_ethernet_mac_waivers_cover_exactly_the_known_false_alarms():
     known = sorted(k["dst"] for k in case["known_false"])
     assert sorted(g.dst_base for g in res.groups if g.waived) == known
     assert not any(g.waived for g in scored.groups)
+
+
+# ------------------------------------------------------------------ independent review (2026-12-11)
+AB = {"clocks": {"clka": {"group": "A"}, "clkb": {"group": "B"}}}
+
+
+def _rtl(tmp_path, name, text):
+    v = tmp_path / f"{name}.v"
+    v.write_text(text)
+    return str(v)
+
+
+def _errors(res):
+    return {(g.rule, g.dst_base) for g in res.groups if g.severity == "ERROR" and not g.waived}
+
+
+def test_bit_names_follow_rtl_indices(tmp_path):
+    """Names used to be the position in Yosys's bit list: r[3:1] was called r[0..2],
+    and [0:3] was reversed. Formal checkers and SVA refer to these names."""
+    v = _rtl(tmp_path, "idx", """module idx(input clka, clkb, input [3:0] d, output reg qa, qb);
+  reg [3:1] r;  reg [0:3] asc;
+  always @(posedge clka) begin r <= d[2:0]; asc <= d; end
+  always @(posedge clkb) begin qa <= r[3]; qb <= asc[0]; end
+endmodule
+""")
+    res = analyze([v], "idx", Config.from_dict(AB))
+    srcs = {g.dst_base: g.members[0].src_names for g in res.groups if g.rule == "NO_SYNC"}
+    assert srcs == {"qa": ["r[3]"], "qb": ["asc[0]"]}
+
+
+@pytest.mark.skipif(not HAVE_SBY, reason="SymbiYosys/solver not installed")
+def test_formal_on_offset_ranges_and_relative_outdir(tmp_path, monkeypatch):
+    """A binary counter in r[3:2] was PROVEN Gray (the checker read r[2:1]); a Gray counter
+    in [2:1] read a non-existent bit. Also: a relative -o used to make every sby run ERROR."""
+    from metaguard.formal import check_multibit
+    cfg = Config.from_dict({**AB, "resets": {"rst_a": {"synchronized": True}}})
+    binary = _rtl(tmp_path, "obin", """module obin(input clka, clkb, rst_a, output reg [1:0] s2);
+  reg [3:1] r;
+  always @(posedge clka or posedge rst_a) if (rst_a) r <= 3'd0; else r <= {r[3:2] + 2'd1, 1'b0};
+  reg [1:0] s1;
+  always @(posedge clkb) begin s1 <= r[3:2]; s2 <= s1; end
+endmodule
+""")
+    gray = _rtl(tmp_path, "ogray", """module ogray(input clka, clkb, rst_a, output reg [2:1] s2);
+  reg [2:1] g;
+  always @(posedge clka or posedge rst_a) if (rst_a) g <= 2'b00; else g <= {g[1], ~g[2]};
+  reg [2:1] s1;
+  always @(posedge clkb) begin s1 <= g; s2 <= s1; end
+endmodule
+""")
+    monkeypatch.chdir(tmp_path)
+    rb = analyze([binary], "obin", cfg)
+    assert [x["status"] for x in check_multibit(rb, outdir="rel_b")] == ["FAIL"]
+    rg = analyze([gray], "ogray", cfg)
+    assert [x["status"] for x in check_multibit(rg, outdir="rel_g")] == ["PROVEN"]
+
+
+@pytest.mark.parametrize("expr,safe", [
+    ("s2 ? a_reg : q", True),       # synchronized select: a real qualifier (MUX_SYNC)
+    ("a_reg ^ s2", False),          # mixed into the data, not gating it
+    ("a_reg + s2", False),
+    ("a_reg & a_s2", False),        # raw and synchronized copy of the same signal
+])
+def test_mux_sync_qualifier_must_gate_the_data(tmp_path, expr, safe):
+    v = _rtl(tmp_path, "q", f"""module q(input clka, clkb, a_in, b_in, output reg q);
+  reg a_reg, b_reg;
+  always @(posedge clka) begin a_reg <= a_in; b_reg <= b_in; end
+  reg s1, s2, a_s1, a_s2;
+  always @(posedge clkb) begin s1 <= b_reg; s2 <= s1; a_s1 <= a_reg; a_s2 <= a_s1; end
+  always @(posedge clkb) q <= {expr};
+endmodule
+""")
+    cfg = Config.from_dict({**AB, "inputs": {"a_in": "clka", "b_in": "clka"}})
+    res = analyze([v], "q", cfg)
+    assert (("NO_SYNC", "q") not in _errors(res)) == safe
+    assert any(g.rule == "MUX_SYNC" and g.dst_base == "q" for g in res.groups) == safe
+
+
+def test_mixed_edge_chain_is_not_a_synchronizer(tmp_path):
+    v = _rtl(tmp_path, "e", """module e(input clka, clkb, a, output reg s2);
+  reg a_q, s1;
+  always @(posedge clka) a_q <= a;
+  always @(posedge clkb) s1 <= a_q;
+  always @(negedge clkb) s2 <= s1;
+endmodule
+""")
+    res = analyze([v], "e", Config.from_dict({**AB, "inputs": {"a": "clka"}}))
+    assert not any(g.rule == "SYNC_OK" for g in res.groups)
+    assert _errors(res)
+
+
+def test_waiver_on_src_must_cover_every_source(tmp_path):
+    v = _rtl(tmp_path, "w", """module w(input clka, clkb, cfg_in, fast_in, output reg q);
+  reg cfg_reg, fast_reg;
+  always @(posedge clka) begin cfg_reg <= cfg_in; fast_reg <= fast_in; end
+  always @(posedge clkb) q <= cfg_reg & fast_reg;
+endmodule
+""")
+    base = {**AB, "inputs": {"cfg_in": "clka", "fast_in": "clka"}}
+    part = Config.from_dict({**base, "waivers": [{"rule": "NO_SYNC", "src": "cfg_reg", "reason": "static"}]})
+    assert ("NO_SYNC", "q") in _errors(analyze([v], "w", part))
+    full = Config.from_dict({**base, "waivers": [{"rule": "NO_SYNC", "src": "*_reg", "reason": "both"}]})
+    assert ("NO_SYNC", "q") not in _errors(analyze([v], "w", full))
+
+
+@pytest.mark.parametrize("new", [
+    "reg [3:0] m; always @(posedge clkb) begin m <= cnt; q <= m; end",  # binary bus, bitwise sync
+    "always @(posedge clkb) q <= 4'd0;",                                # crossing deleted
+    "always @(posedge clka) q <= cnt;",                                 # moved to the source clock
+])
+def test_fix_validation_rejects_non_fixes(tmp_path, new):
+    old = "always @(posedge clkb) q <= cnt;"
+    v = _rtl(tmp_path, "t4", f"""module t4(input clka, clkb, input [3:0] a_in, output reg [3:0] q);
+  reg [3:0] cnt;
+  always @(posedge clka) cnt <= cnt + a_in;
+  {old}
+endmodule
+""")
+    cfg = Config.from_dict({**AB, "inputs": {"a_in": "clka"}})
+    g = [g for g in analyze([v], "t4", cfg).groups if g.rule == "NO_SYNC"][0]
+    r = validate_edits([v], "t4", cfg, g, [{"file": v, "old": old, "new": new}],
+                       lambda files: analyze(files, "t4", cfg).groups)
+    assert not r["accepted"] and r["patched_dir"] is None, r
+
+
+def test_apply_edits_keeps_utf8(tmp_path):
+    f = tmp_path / "u.v"
+    f.write_bytes("// Łukasz: 25 µs timeout\nmodule u; wire x; endmodule\n".encode("utf-8"))
+    out = tmp_path / "o"
+    out.mkdir()
+    m = apply_edits([str(f)], [{"file": str(f), "old": "wire x;", "new": "wire y;"}], str(out))
+    assert Path(m[os.path.abspath(str(f))]).read_bytes().decode("utf-8").startswith("// Łukasz: 25 µs")

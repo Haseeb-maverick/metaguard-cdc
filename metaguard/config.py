@@ -37,7 +37,8 @@ class Waiver:
             return False
         if self.src == "*":
             return True
-        return any(fnmatch.fnmatchcase(s, self.src) for s in srcs)
+        # every source must match: waiving cfg_reg must not also hide fast_reg in cfg_reg & fast_reg
+        return bool(srcs) and all(fnmatch.fnmatchcase(s, self.src) for s in srcs)
 
 
 @dataclass

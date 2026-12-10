@@ -80,8 +80,9 @@ flowchart TD
 ```
 
 Every decision about safety comes from the structural analysis, a formal proof or a simulation. The optional
-LLM only writes explanations and suggests edits, and an edit is accepted only if re-analysis shows the finding
-gone and no new error.
+LLM only writes explanations and suggests edits. An edit is accepted only if re-analysis shows three things: the
+finding is gone, there is no new warning or error, and the same pair of clock domains still has a crossing that is now
+recognised as safe. Without the last condition, deleting the crossing or moving it to the source clock would count as a fix.
 
 ## 4. Algorithms
 

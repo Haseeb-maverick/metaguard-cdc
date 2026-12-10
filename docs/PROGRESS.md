@@ -438,7 +438,40 @@ Not installed: `which vivado` finds nothing, nor do `C:/Xilinx`, `C:/AMD`, `/too
 WSL Ubuntu); the uninstall registry has only "Xilinx ECM driver". The Vivado comparison is skipped. Whether the free
 Vivado ML Standard edition includes `report_cdc` was not confirmed from AMD's pages.
 
+## Independent code review (2026-12-11)
+
+A fresh agent that had not seen this work reviewed `analysis.py`, `formal.py`, `netlist.py` and `explain.py`, and
+reported 15 issues. Each kept issue was reproduced here before acting on it. A reviewer guide for a person is in
+`docs/REVIEW_GUIDE.md`.
+
+**Fixed, each with a test that fails on the old code** (10 of the 12 new tests failed before the fixes; the other 2 are
+positive cases):
+
+| # | Issue | Fix |
+|---|---|---|
+| 1 | Bit names were Yosys list positions, so `reg [3:1] r` was named `r[0..2]` and the formal checker proved the wrong bits. A binary counter in `r[3:2]` was reported PROVEN Gray | `netlist.py` uses the netname's `offset`/`upto`. Now `FAIL` and GRAY_VIOLATION |
+| 3 | MUX_SYNC accepted any synchronized bit in the data cone as a qualifier, so `q <= a_reg ^ s2` was "safe" | The qualifier must gate the data: an enable, a mux select, or AND/OR (`Netlist.gating_sources`). It may not be a synchronized copy of the data it qualifies |
+| 4 | Fix validation accepted a bitwise synchronizer on a binary bus (new MULTIBIT_SYNC), a deleted crossing (`q <= 0`) and a crossing moved to the source clock | Reject any new WARNING or ERROR. For crossing rules, the same domain pair must still have a crossing that is recognised as safe |
+| 8 | A waiver with `src:` waived a finding if *any* source matched, hiding `fast_reg` in `cfg_reg & fast_reg` | All sources must match |
+| 10 | A `posedge` then `negedge` chain (half a cycle to resolve) was SYNC_OK | Stages must use the same clock edge |
+| 11 | `--formal` with a relative `-o` (the README's own `-o out --formal`) gave ERROR on every bus | `_run_sby` makes the folder absolute |
+| 15 | Fix edits were read and written in the platform encoding (cp1252 on Windows), and rejected fixes left temp folders | UTF-8 with `newline=""`; a rejected fix's folder is removed |
+
+**Logged, not fixed:** `docs/KNOWN_ISSUES.md` K1 to K9. FIFO_SYNC does not tie the pointers to the memory (K1); a bus
+whose stages have different names gets no MULTIBIT_SYNC (K2); several clocks from one black box share a domain (K3);
+a reset port captured by one flop (K4); `synchronized: true` resets are trusted in every domain (K5); unclocked storage
+(K6); memory port details (K7); chain-split rule name (K8); formal is not re-run on fixes (K9). K1 to K5 were
+reproduced with the reviewer's designs on the fixed code.
+
+```
+python -m ruff check .                        -> All checks passed!
+python -m pytest -q                           -> 78 passed, 1 skipped (Verilator)   (was 66 passed)
+metaguard bench evaluate --dir <b>            -> MetaGuard rule-level 82 6 0 0.932 1.000 0.965 (unchanged)
+metaguard bench generate (fresh) + evaluate --formal -> MetaGuard rule-level 82 6 0 0.932 1.000 0.965 (real 11m5.604s)
+```
+
 ## Open issues
 - The GitHub account to publish under needs confirming: `gh` is logged in as `Haseeb-maverick`, and the README uses that name.
 - No comparison with a mature dedicated CDC tool (Vivado not installed). cdc-auto-tool was compared.
 - On the Ethernet MAC, the formal check of the FIFO pointers is inconclusive.
+- Review findings K1 to K9 in `docs/KNOWN_ISSUES.md`.
