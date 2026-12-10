@@ -470,6 +470,23 @@ metaguard bench evaluate --dir <b>            -> MetaGuard rule-level 82 6 0 0.9
 metaguard bench generate (fresh) + evaluate --formal -> MetaGuard rule-level 82 6 0 0.932 1.000 0.965 (real 11m5.604s)
 ```
 
+## CI run locally, final (2026-12-11)
+
+The steps of `.github/workflows/ci.yml` were run in WSL Ubuntu 24.04 on a fresh clone of `98acfa2`, in a new venv
+(`/tmp/ci_venv`), with no Windows tools on `PATH`:
+
+| Step | Result |
+|---|---|
+| EDA tools | `apt-get -s install yosys iverilog verilator`: 0 newly installed (`sudo` needs a password, so simulated). `yices-solver click` installed; sby `yosys-0.33` built to `/tmp/sby_install` |
+| Tool versions | Python 3.12.3, Yosys 0.33, Icarus 12.0, Verilator 5.020, yices-smt2 found, `sby ok` |
+| `pip install -e .[test] ruff` | ok |
+| `ruff check .` | All checks passed! |
+| `pytest -q` | 74 passed, 5 skipped (Questa x2, yosys-slang x3) |
+| `metaguard bench generate` and `evaluate` | 61 cases (0 errors), MetaGuard rule-level 80 0 0. The Ethernet MAC needs slang, so it is left out |
+
+No test needs Questa, Quartus, Vivado or a local path. Each tool is found with `shutil.which` and its tests skip
+when it is missing.
+
 ## Open issues
 - The GitHub account to publish under needs confirming: `gh` is logged in as `Haseeb-maverick`, and the README uses that name.
 - No comparison with a mature dedicated CDC tool (Vivado not installed). cdc-auto-tool was compared.
