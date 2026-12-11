@@ -209,5 +209,5 @@ d.style.display=cb.checked?'':'none';}});}});}}
 document.querySelectorAll('.filters input').forEach(function(cb){{cb.addEventListener('change',apply);}});
 apply();
 </script></body></html>"""
-    with open(path, "w") as fh:
+    with open(path, "w", encoding="utf-8") as fh:
         fh.write(page)

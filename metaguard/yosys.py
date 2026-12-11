@@ -7,7 +7,6 @@ import re
 import shutil
 import subprocess
 import tempfile
-from pathlib import Path
 from typing import Iterable, Optional
 
 
@@ -41,6 +40,15 @@ def workdir(prefix: str = "metaguard_") -> str:
     return tempfile.mkdtemp(prefix=prefix)
 
 
+def have_slang() -> bool:
+    """True if Yosys can load the yosys-slang plugin."""
+    try:
+        return subprocess.run([find_yosys(), "-q", "-m", "slang", "-p", "help read_slang"],
+                              capture_output=True, timeout=60).returncode == 0
+    except (YosysError, OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def ys_path(path: str) -> str:
     """Absolute path as a quoted Yosys-script token (paths may contain spaces)."""
     p = os.path.abspath(path).replace("\\", "/")
@@ -49,15 +57,16 @@ def ys_path(path: str) -> str:
     return f'"{p}"'
 
 
-def run_yosys_script(script: str, cwd: Optional[str] = None, timeout: int = 900) -> str:
+def run_yosys_script(script: str, cwd: Optional[str] = None, timeout: int = 900,
+                     plugins: Iterable[str] = ()) -> str:
     exe = find_yosys()
     d = workdir("ys_")
     ys = os.path.join(d, "run.ys")
     with open(ys, "w") as fh:
         fh.write(script)
+    cmd = [exe, "-q"] + [a for p in plugins for a in ("-m", p)] + ["-s", ys]
     try:
-        proc = subprocess.run([exe, "-q", "-s", ys], cwd=cwd, capture_output=True,
-                              text=True, timeout=timeout)
+        proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
     finally:
         shutil.rmtree(d, ignore_errors=True)
     if proc.returncode != 0:
@@ -66,8 +75,7 @@ def run_yosys_script(script: str, cwd: Optional[str] = None, timeout: int = 900)
     return proc.stdout
 
 
-def _read_cmds(files: Iterable[str], defines: Iterable[str], incdirs: Iterable[str],
-               frontend: str) -> list[str]:
+def _read_cmds(files: Iterable[str], defines: Iterable[str], incdirs: Iterable[str]) -> list[str]:
     incs = [f"-I {ys_path(i)}" for i in incdirs]   # a quoted "-I..." is not seen as an option
     flags = " ".join([f"-D{d}" for d in defines] + incs)
     cmds = []
@@ -75,23 +83,36 @@ def _read_cmds(files: Iterable[str], defines: Iterable[str], incdirs: Iterable[s
         path = os.path.abspath(f)
         if not os.path.exists(path):
             raise YosysError(f"RTL file not found: {f}")
-        if frontend == "slang":
-            cmds.append(f"read_slang {flags} {ys_path(path)}")
-        else:
-            cmds.append(f"read_verilog -sv {flags} {ys_path(path)}")
+        cmds.append(f"read_verilog -sv {flags} {ys_path(path)}")
     return cmds
 
 
-def _chparam(top: str, params: Optional[dict]) -> list:
-    cmds = []
+def _read_slang(files: Iterable[str], top: str, defines: Iterable[str], incdirs: Iterable[str],
+                params: Optional[dict], tmpdir: str) -> list[str]:
+    """slang elaborates the whole design in one command. Arguments go through a command file
+    because read_slang does not strip quotes from paths on the Yosys command line."""
+    lines = [f"--top {top}"] + [f"-D {d}" for d in defines]
+    lines += [f"-I {ys_path(i)}" for i in incdirs]
+    lines += [f"-G {k}={v}" for k, v in _checked_params(params)]
+    for f in files:
+        if not os.path.exists(f):
+            raise YosysError(f"RTL file not found: {f}")
+        lines.append(ys_path(f))
+    with open(os.path.join(tmpdir, "slang.f"), "w") as fh:
+        fh.write("\n".join(lines) + "\n")
+    return ["read_slang -f slang.f"]
+
+
+def _checked_params(params: Optional[dict]) -> list:
+    out = []
     for k, v in (params or {}).items():
         if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k):
             raise YosysError(f"bad parameter name {k!r}")
         val = str(v)
         if not re.fullmatch(r"-?\d+|\d*'[sS]?[bBoOdDhH][0-9a-fA-FxXzZ_]+|\"[^\"]*\"", val):
             raise YosysError(f"bad parameter value {val!r} for {k} (use a Verilog number or a quoted string)")
-        cmds.append(f"chparam -set {k} {val} {top}")
-    return cmds
+        out.append((k, val))
+    return out
 
 
 def elaborate(files: Iterable[str], top: str, defines: Iterable[str] = (),
@@ -106,7 +127,12 @@ def elaborate(files: Iterable[str], top: str, defines: Iterable[str] = (),
     tmpdir = keep_dir or workdir()
     os.makedirs(tmpdir, exist_ok=True)
     out = os.path.join(tmpdir, f"{top}.netlist.json")
-    script = "\n".join(_read_cmds(files, defines, incdirs, frontend) + _chparam(top, params) + [
+    if frontend == "slang":
+        read = _read_slang(files, top, defines, incdirs, params, tmpdir)
+    else:
+        read = _read_cmds(files, defines, incdirs)
+        read += [f"chparam -set {k} {v} {top}" for k, v in _checked_params(params)]
+    script = "\n".join(read + [
         f"hierarchy -check -top {top}",
         "proc",
         "flatten",
@@ -118,7 +144,8 @@ def elaborate(files: Iterable[str], top: str, defines: Iterable[str] = (),
         "opt_clean",
         f"write_json {ys_path(out)}",
     ]) + "\n"
-    run_yosys_script(script)
+    slang = frontend == "slang"
+    run_yosys_script(script, cwd=tmpdir if slang else None, plugins=["slang"] if slang else [])
     with open(out) as fh:
         data = json.load(fh)
     mods = data.get("modules", {})

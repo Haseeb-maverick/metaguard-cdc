@@ -25,3 +25,6 @@ packages = ["metaguard"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff.lint]
+select = ["E9", "F"]      # real errors only: syntax, undefined / unused names

@@ -1,0 +1,7 @@
+# No CDC bug. The two Gray pointers are synchronized bit by bit; --formal proves them.
+top: async_fifo
+files: [async_fifo.v, fifomem.v, rptr_empty.v, sync_r2w.v, sync_w2r.v, wptr_full.v]
+config: metaguard.yaml
+expected: []
+allowed:
+  - {rule: MULTIBIT_SYNC, dst: [sync_r2w.wq1_rptr, sync_w2r.rq1_wptr]}

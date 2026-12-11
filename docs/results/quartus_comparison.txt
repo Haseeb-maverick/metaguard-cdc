@@ -1,0 +1,73 @@
+62 cases, 0 errors
+tool / metric (location-level)             TP   FP   FN    prec  recall      F1
+MetaGuard                                  82    7    0   0.921   1.000   0.959
+Quartus Design Assistant (strict)          71  190   11   0.272   0.866   0.414
+Quartus Design Assistant (relaxed)         66   47   16   0.584   0.805   0.677
+
+per case (relaxed Quartus vs MetaGuard):
+  hand_async_fifo                              Q tp0 fp0 fn0   MG tp0 fp0 fn0
+  hand_async_fifo_binary                       Q tp2 fp0 fn0   MG tp2 fp0 fn0
+  hand_cdc_bugs                                Q tp7 fp0 fn1   MG tp8 fp0 fn0   Q-missed ['NO_SYNC:b_out5']
+  hand_dpretet_async_fifo                      Q tp0 fp0 fn0   MG tp0 fp0 fn0
+  hand_fir_2clk                                Q tp0 fp1 fn0   MG tp0 fp0 fn0   Q-extra ['D101:x_r']
+  hand_forencich_axis_async_fifo               Q tp0 fp2 fn0   MG tp0 fp0 fn0   Q-extra ['R102:m_rst_sync2_reg', 'R102:s_rst_sync2_reg']
+  hand_forencich_eth_mac_1g                    Q tp1 fp4 fn1   MG tp2 fp7 fn0   Q-missed ['CLOCK_MUX:']   Q-extra ['D101:rx_fifo.fifo_inst.wr_ptr_commit_sync_reg', 'D101:tx_fifo.fifo_inst.wr_ptr_commit_sync_reg', 'D101:tx_fifo.fifo_inst.wr_ptr_update_sync1_reg', 'D102:rx_sync_reg_2']
+  hand_forencich_uart                          Q tp0 fp0 fn1   MG tp1 fp0 fn0   Q-missed ['NO_SYNC:uart_rx_inst.rxd_reg']
+  hand_handshake                               Q tp0 fp1 fn0   MG tp0 fp0 fn0   Q-extra ['D101:dout']
+  hand_nandland_spi_slave                      Q tp2 fp0 fn0   MG tp2 fp0 fn0
+  hand_pulse_sync                              Q tp0 fp0 fn0   MG tp0 fp0 fn0
+  hand_reconvergence                           Q tp1 fp0 fn0   MG tp1 fp0 fn0
+  hand_reset_bugs                              Q tp4 fp0 fn1   MG tp5 fp0 fn0   Q-missed ['RDC_CROSSING:qd']
+  hand_soc_lite                                Q tp0 fp1 fn0   MG tp0 fp0 fn0   Q-extra ['D101:thr_core']
+  hand_uart_2clk                               Q tp0 fp2 fn0   MG tp0 fp0 fn0   Q-extra ['D101:rx_data', 'D101:tx_byte']
+  hand_zipcpu_afifo                            Q tp0 fp0 fn0   MG tp0 fp0 fn0
+  mut_async_fifo_raw_reset_0                   Q tp1 fp0 fn0   MG tp1 fp0 fn0
+  mut_async_fifo_raw_reset_1                   Q tp1 fp0 fn0   MG tp1 fp0 fn0
+  mut_async_fifo_raw_reset_2                   Q tp1 fp0 fn0   MG tp1 fp0 fn0
+  mut_async_fifo_raw_reset_3                   Q tp1 fp0 fn0   MG tp1 fp0 fn0
+  mut_fir_2clk_raw_reset_0                     Q tp1 fp1 fn0   MG tp1 fp0 fn0   Q-extra ['D101:_1155_']
+  mut_fir_2clk_raw_reset_1                     Q tp1 fp1 fn0   MG tp1 fp0 fn0   Q-extra ['D101:_1155_']
+  mut_fir_2clk_raw_reset_2                     Q tp1 fp1 fn0   MG tp1 fp0 fn0   Q-extra ['D101:_1155_']
+  mut_fir_2clk_raw_reset_3                     Q tp1 fp1 fn0   MG tp1 fp0 fn0   Q-extra ['D101:_1155_']
+  mut_forencich_axis_async_fifo_add_comb_0     Q tp1 fp1 fn0   MG tp1 fp0 fn0   Q-extra ['R102:s_rst_sync2_reg']
+  mut_forencich_axis_async_fifo_add_comb_1     Q tp1 fp1 fn0   MG tp1 fp0 fn0   Q-extra ['R102:m_rst_sync2_reg']
+  mut_forencich_axis_async_fifo_dup_sync_0     Q tp1 fp1 fn0   MG tp1 fp0 fn0   Q-extra ['R102:m_rst_sync2_reg']
+  mut_forencich_axis_async_fifo_dup_sync_1     Q tp1 fp1 fn0   MG tp1 fp0 fn0   Q-extra ['R102:s_rst_sync2_reg']
+  mut_forencich_axis_async_fifo_remove_stage_0 Q tp1 fp1 fn0   MG tp1 fp0 fn0   Q-extra ['R102:m_rst_sync2_reg']
+  mut_forencich_axis_async_fifo_remove_stage_1 Q tp1 fp1 fn0   MG tp1 fp0 fn0   Q-extra ['R102:s_rst_sync2_reg']
+  mut_forencich_axis_async_fifo_tap_stage1_0   Q tp1 fp1 fn0   MG tp1 fp0 fn0   Q-extra ['R102:m_rst_sync2_reg']
+  mut_forencich_axis_async_fifo_tap_stage1_1   Q tp1 fp1 fn0   MG tp1 fp0 fn0   Q-extra ['R102:s_rst_sync2_reg']
+  mut_handshake_add_comb_0                     Q tp1 fp0 fn0   MG tp1 fp0 fn0
+  mut_handshake_add_comb_1                     Q tp1 fp1 fn0   MG tp1 fp0 fn0   Q-extra ['D101:dout']
+  mut_handshake_dup_sync_0                     Q tp0 fp1 fn2   MG tp2 fp0 fn0   Q-missed ['SYNC_DIVERGENCE:ack', 'RECONVERGENCE:ack']   Q-extra ['D101:dout']
+  mut_handshake_dup_sync_1                     Q tp0 fp0 fn2   MG tp2 fp0 fn0   Q-missed ['SYNC_DIVERGENCE:mg_dup_s1', 'RECONVERGENCE:mg_dup_cmp']
+  mut_handshake_remove_stage_0                 Q tp1 fp1 fn0   MG tp1 fp0 fn0   Q-extra ['D101:dout']
+  mut_handshake_remove_stage_1                 Q tp1 fp0 fn0   MG tp1 fp0 fn0
+  mut_handshake_tap_stage1_0                   Q tp1 fp1 fn0   MG tp1 fp0 fn0   Q-extra ['D101:dout']
+  mut_handshake_tap_stage1_1                   Q tp1 fp0 fn0   MG tp1 fp0 fn0
+  mut_reset_bugs_raw_reset_0                   Q tp5 fp0 fn1   MG tp6 fp0 fn0   Q-missed ['RDC_CROSSING:qd']
+  mut_reset_bugs_raw_reset_1                   Q tp5 fp0 fn1   MG tp6 fp0 fn0   Q-missed ['RDC_CROSSING:qd']
+  mut_soc_lite_add_comb_0                      Q tp1 fp0 fn0   MG tp1 fp0 fn0
+  mut_soc_lite_add_comb_1                      Q tp1 fp1 fn0   MG tp1 fp0 fn0   Q-extra ['D101:thr_core']
+  mut_soc_lite_add_comb_2                      Q tp1 fp1 fn0   MG tp1 fp0 fn0   Q-extra ['D101:thr_core']
+  mut_soc_lite_dup_sync_0                      Q tp0 fp1 fn2   MG tp2 fp0 fn0   Q-missed ['SYNC_DIVERGENCE:enable', 'RECONVERGENCE:enable']   Q-extra ['D101:thr_core']
+  mut_soc_lite_dup_sync_1                      Q tp0 fp1 fn2   MG tp2 fp0 fn0   Q-missed ['SYNC_DIVERGENCE:mg_dup_s1', 'RECONVERGENCE:mg_dup_cmp']   Q-extra ['D101:thr_core']
+  mut_soc_lite_dup_sync_2                      Q tp0 fp0 fn2   MG tp2 fp0 fn0   Q-missed ['SYNC_DIVERGENCE:mg_dup_s1', 'RECONVERGENCE:mg_dup_cmp']
+  mut_soc_lite_raw_reset_0                     Q tp1 fp1 fn0   MG tp1 fp0 fn0   Q-extra ['D101:thr_core']
+  mut_soc_lite_raw_reset_1                     Q tp1 fp1 fn0   MG tp1 fp0 fn0   Q-extra ['D101:thr_core']
+  mut_soc_lite_raw_reset_2                     Q tp1 fp1 fn0   MG tp1 fp0 fn0   Q-extra ['D101:thr_core']
+  mut_soc_lite_raw_reset_3                     Q tp1 fp1 fn0   MG tp1 fp0 fn0   Q-extra ['D101:thr_core']
+  mut_soc_lite_remove_stage_0                  Q tp1 fp1 fn0   MG tp1 fp0 fn0   Q-extra ['D101:thr_core']
+  mut_soc_lite_remove_stage_1                  Q tp1 fp1 fn0   MG tp1 fp0 fn0   Q-extra ['D101:thr_core']
+  mut_soc_lite_remove_stage_2                  Q tp1 fp0 fn0   MG tp1 fp0 fn0
+  mut_soc_lite_tap_stage1_0                    Q tp1 fp1 fn0   MG tp1 fp0 fn0   Q-extra ['D101:thr_core']
+  mut_soc_lite_tap_stage1_1                    Q tp1 fp0 fn0   MG tp1 fp0 fn0
+  mut_soc_lite_tap_stage1_2                    Q tp1 fp1 fn0   MG tp1 fp0 fn0   Q-extra ['D101:thr_core']
+  mut_uart_2clk_raw_reset_0                    Q tp1 fp2 fn0   MG tp1 fp0 fn0   Q-extra ['D101:rx_data', 'D101:tx_byte']
+  mut_uart_2clk_raw_reset_1                    Q tp1 fp2 fn0   MG tp1 fp0 fn0   Q-extra ['D101:rx_data', 'D101:tx_byte']
+  mut_uart_2clk_raw_reset_2                    Q tp1 fp2 fn0   MG tp1 fp0 fn0   Q-extra ['D101:rx_data', 'D101:tx_byte']
+  mut_uart_2clk_raw_reset_3                    Q tp1 fp2 fn0   MG tp1 fp0 fn0   Q-extra ['D101:rx_data', 'D101:tx_byte']
+
+real	13m17.103s
+user	0m0.015s
+sys	0m0.015s

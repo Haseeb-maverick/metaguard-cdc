@@ -6,14 +6,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with: {python-version: "3.11"}
+        with: {python-version: "3.12"}   # same as Ubuntu 24.04
       - name: EDA tools
         run: |
           sudo apt-get update
           sudo apt-get install -y yosys iverilog verilator
-          pip install yices-solver
+          pip install yices-solver click        # click: needed by sby
           git clone --depth 1 --branch yosys-0.33 https://github.com/YosysHQ/sby.git /tmp/sby
-          sudo make -C /tmp/sby install PREFIX=/usr/local
-      - run: pip install -e .[test]
+          make -C /tmp/sby install PREFIX=/tmp/sby_install
+          echo /tmp/sby_install/bin >> "$GITHUB_PATH"
+      - name: Tool versions
+        run: |
+          python --version && yosys -V && iverilog -V | sed -n 1p && verilator --version
+          command -v yices-smt2 && sby --help > /dev/null && echo "sby ok"
+      - run: pip install -e .[test] ruff
+      - run: ruff check .
       - run: pytest -q
       - run: metaguard bench generate --dir cdc_bench && metaguard bench evaluate --dir cdc_bench

@@ -220,31 +220,55 @@ def apply_edits(files: List[str], edits: List[dict], outdir: str) -> Dict[str, s
         target = mapping.get(os.path.abspath(e["file"]))
         if target is None:
             raise ValueError(f"edit targets unknown file {e['file']}")
-        text = open(target).read()
+        with open(target, encoding="utf-8", errors="surrogateescape", newline="") as fh:
+            text = fh.read()
         n = text.count(e["old"])
         if n != 1:
             raise ValueError(f"edit 'old' text occurs {n} times in {e['file']} (must be exactly 1)")
-        with open(target, "w") as fh:
+        with open(target, "w", encoding="utf-8", errors="surrogateescape", newline="") as fh:
             fh.write(text.replace(e["old"], e["new"]))
     return mapping
 
 
+# rules about one crossing: a fix must keep that crossing (now safe), not delete it or move it
+_CROSSING_RULES = {"NO_SYNC", "COMB_BEFORE_SYNC", "SYNC_FANOUT", "SYNC_STAGES", "MULTIBIT_SYNC",
+                   "GRAY_VIOLATION", "FIFO_UNSYNC"}
+
+
 def validate_edits(files, top, cfg, group, edits, run_analysis) -> dict:
-    """Apply edits to copies, re-run analysis; accept iff the group is gone and no new ERROR."""
+    """Apply edits to copies and re-run the analysis. Accept only if
+      - the group is gone,
+      - no new WARNING or ERROR appeared (a bitwise synchronizer on a binary bus trades
+        NO_SYNC for MULTIBIT_SYNC: that is not a fix), and
+      - for a crossing rule, the same pair of domains still has a crossing that is now
+        recognised as safe (deleting the logic or moving it to the source clock removes
+        the finding without fixing anything).
+    Formal checks are not re-run here; a fix that needs a proof is rejected as a new warning."""
     if not edits:
         return {"accepted": False, "reason": "no edits proposed"}
     tmp = tempfile.mkdtemp(prefix="mg_fix_")
+
+    def reject(reason):
+        shutil.rmtree(tmp, ignore_errors=True)
+        return {"accepted": False, "reason": reason[:500], "patched_dir": None}
     try:
         mapping = apply_edits(files, edits, tmp)
         before = run_analysis(files)
         after = run_analysis([mapping[os.path.abspath(f)] for f in files])
     except Exception as exc:
-        return {"accepted": False, "reason": f"edit could not be applied/elaborated: {exc}"[:500]}
+        return reject(f"edit could not be applied/elaborated: {exc}")
     key = (group.rule, group.dst_base)
-    still = [g for g in after if (g.rule, g.dst_base) == key and not g.waived]
-    errs_before = {(g.rule, g.dst_base) for g in before if g.severity == "ERROR"}
-    new_errs = [g.title for g in after if g.severity == "ERROR" and (g.rule, g.dst_base) not in errs_before]
-    accepted = not still and not new_errs
-    reason = "group resolved, no new errors" if accepted else (
-        "group still present" if still else f"new errors: {new_errs[:5]}")
-    return {"accepted": accepted, "reason": reason, "patched_dir": tmp if accepted else None}
+    if any((g.rule, g.dst_base) == key and not g.waived for g in after):
+        return reject("group still present")
+    seen = {(g.rule, g.dst_base) for g in before if g.severity != "INFO"}
+    new = [g.title for g in after if g.severity != "INFO" and not g.waived
+           and (g.rule, g.dst_base) not in seen]
+    if new:
+        return reject(f"new findings: {new[:5]}")
+    if group.rule in _CROSSING_RULES and group.src_domain and group.dst_domain:
+        pair = (group.src_domain, group.dst_domain)
+        if not any(g.severity == "INFO" and (g.src_domain, g.dst_domain) == pair for g in after):
+            return reject(f"no safe {pair[0]} -> {pair[1]} crossing left: the crossing was removed, "
+                          f"not fixed")
+    return {"accepted": True, "reason": "group resolved, crossing kept and safe, no new findings",
+            "patched_dir": tmp}

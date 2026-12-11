@@ -1,0 +1,12 @@
+# Labels written from the RTL before MetaGuard was run on it.
+top: SPI_Slave
+files: [SPI_Slave.v]
+config: metaguard.yaml
+expected:
+  # r2_RX_Done (first flop after the crossing) drives the edge detector for o_RX_DV
+  - {rule: SYNC_FANOUT, dst: r2_RX_Done}
+  # r_TX_Byte (i_Clk) is read in the SPI clock domain with no synchronizer or handshake
+  - {rule: NO_SYNC, dst: r_SPI_MISO_Bit}
+allowed:
+  # consequence of the first bug: the capture enable comes from a metastable flop
+  - {rule: NO_SYNC, dst: o_RX_Byte}

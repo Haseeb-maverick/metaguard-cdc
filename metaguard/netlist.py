@@ -8,7 +8,6 @@ of storage elements / primary inputs that bit depends on.
 from __future__ import annotations
 
 import re
-import sys
 from dataclasses import dataclass, field
 from typing import Dict, FrozenSet, List, Optional, Tuple
 
@@ -22,6 +21,9 @@ FF_TYPES = {
 LATCH_TYPES = {"$dlatch", "$adlatch", "$dlatchsr", "$sr"}
 MEM_TYPES = {"$mem_v2", "$mem"}
 TRANSPARENT = {"$buf", "$pos", "$not", "$_BUF_", "$_NOT_"}
+# gates through which a synchronized qualifier can block or pass data (see gating_sources)
+GATING = {"$and", "$or", "$_AND_", "$_OR_", "$_NAND_", "$_NOR_", "$_ANDNOT_", "$_ORNOT_",
+          "$logic_and", "$logic_or", "$reduce_and", "$reduce_or"}
 BITWISE2 = {"$and", "$or", "$xor", "$xnor", "$bweqx", "$_AND_", "$_OR_", "$_XOR_",
             "$_XNOR_", "$_NAND_", "$_NOR_", "$_ANDNOT_", "$_ORNOT_"}
 OUTPUT_PORT_GUESS = {"Y", "X", "CO", "Q", "RD_DATA", "P", "G"}
@@ -109,6 +111,7 @@ class Netlist:
         self.out_ports: Dict[str, List[Bit]] = {}
         self.port_bits: Dict[str, List[Bit]] = {}
         self.comb_deps: Dict[Bit, List[Bit]] = {}  # comb output bit -> input bits
+        self.sel_deps: Dict[Bit, List[Bit]] = {}   # mux output bit -> its select bits
         self.comb_cell: Dict[Bit, Tuple[str, str]] = {}  # bit -> (cell name, type)
         self.loads: Dict[Bit, List[Tuple[str, str]]] = {}  # bit -> [(cell/flop uid, pin)]
         self.names: Dict[Bit, str] = {}
@@ -125,10 +128,14 @@ class Netlist:
         for nname, info in m.get("netnames", {}).items():
             hidden = int(info.get("hide_name", 0))
             bits = info["bits"]
+            # bits[i] is RTL index offset+i, or offset+width-1-i for an ascending [lo:hi] range
+            # (Yosys "offset"/"upto"); using i itself named and proved the wrong bits of [3:1]
+            off, upto = int(info.get("offset", 0)), int(info.get("upto", 0))
             for i, b in enumerate(bits):
                 if isinstance(b, str):
                     continue
-                label = nname if len(bits) == 1 else f"{nname}[{i}]"
+                idx = off + (len(bits) - 1 - i if upto else i)
+                label = nname if len(bits) == 1 else f"{nname}[{idx}]"
                 label = label.lstrip("\\")
                 # prefer real RTL names over tool-generated ones ("_15_", "$auto$...")
                 auto = 1 if (re.fullmatch(r"_\d+_(\[\d+\])?", label) or label.startswith("$")) else 0
@@ -313,11 +320,14 @@ class Netlist:
                     deps = ext(A, i, asg) + ext(B, i, bsg)
                 elif t in ("$mux", "$_MUX_"):
                     deps = ext(A, i, 0) + ext(B, i, 0) + list(S)
+                    self.sel_deps[ob] = list(S)
                 elif t == "$bwmux":
                     deps = ext(A, i, 0) + ext(B, i, 0) + ext(S, i, 0)
+                    self.sel_deps[ob] = ext(S, i, 0)
                 elif t == "$pmux":
                     w = len(A)
                     deps = ext(A, i, 0) + [B[j * w + i] for j in range(len(S)) if j * w + i < len(B)] + list(S)
+                    self.sel_deps[ob] = list(S)
                 else:
                     deps = allin
                 self.comb_deps[ob] = deps
@@ -337,8 +347,6 @@ class Netlist:
         stack = [bit]
         seen = set()
         out = None
-        # iterative DFS with memo of completed nodes
-        order = []
         while stack:
             b = stack.pop()
             if b in seen:
@@ -361,6 +369,30 @@ class Netlist:
         out = frozenset(result)
         self._src_cache[bit] = out
         return out
+
+    def gating_sources(self, bit) -> FrozenSet[str]:
+        """Sources that can *gate* `bit`: they reach it as a mux select or as an input of an
+        AND/OR gate somewhere in its combinational cone. A synchronized qualifier must act
+        like this; a signal that only reaches `bit` through XOR or arithmetic does not
+        qualify the data, it is mixed into it."""
+        res = set()
+        stack, seen = [bit], set()
+        while stack:
+            b = stack.pop()
+            if b in seen or (isinstance(b, str) and not b.startswith("__mem__")):
+                continue
+            seen.add(b)
+            if b in self.q_of or b in self.in_ports:
+                continue
+            deps = self.comb_deps.get(b, [])
+            if b in self.sel_deps:
+                for x in self.sel_deps[b]:
+                    res |= self.sources(x)
+            elif self.comb_cell.get(b, (None, None))[1] in GATING:
+                for x in deps:
+                    res |= self.sources(x)
+            stack.extend(deps)
+        return frozenset(res)
 
     def direct_source(self, bit):
         """If `bit` is a storage Q bit or input reached only through buffers, return its id."""

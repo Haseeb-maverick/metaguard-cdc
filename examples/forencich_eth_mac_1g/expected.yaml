@@ -1,0 +1,21 @@
+# Labels reviewed by hand, see README.md
+top: eth_mac_1g_gmii_fifo
+files: [eth_mac_1g_gmii_fifo.v, eth_mac_1g_gmii.v, gmii_phy_if.v, ssio_sdr_in.v, ssio_sdr_out.v,
+        oddr.v, eth_mac_1g.v, axis_gmii_rx.v, axis_gmii_tx.v, lfsr.v, axis_adapter.v,
+        axis_async_fifo.v, axis_async_fifo_adapter.v]
+config: metaguard.yaml
+frontend: slang
+params: {TX_FIFO_DEPTH: 64, RX_FIFO_DEPTH: 64}   # default is 4096; same structure
+mutate: false
+expected:
+  - {rule: CLOCK_MUX, dst: ""}
+  - {rule: [MULTIBIT_SYNC, GRAY_VIOLATION], dst: speed_sync_reg_1}
+allowed:
+  - {rule: MULTIBIT_SYNC, dst: [tx_fifo.fifo_inst.rd_ptr_gray_sync1_reg, rx_fifo.fifo_inst.rd_ptr_gray_sync1_reg]}
+known_false:     # wrong findings MetaGuard is known to make; they count as false positives
+  - {rule: RECONVERGENCE, dst: tx_fifo.fifo_inst.wr_ptr_sync_commit_reg}
+  - {rule: RECONVERGENCE, dst: tx_fifo.fifo_inst.wr_ptr_update_reg}
+  - {rule: RECONVERGENCE, dst: tx_fifo.fifo_inst.wr_ptr_update_valid_reg}
+  - {rule: RECONVERGENCE, dst: rx_fifo.fifo_inst.wr_ptr_sync_commit_reg}
+  - {rule: RECONVERGENCE, dst: rx_fifo.fifo_inst.wr_ptr_update_reg}
+  - {rule: RECONVERGENCE, dst: rx_fifo.fifo_inst.wr_ptr_update_valid_reg}

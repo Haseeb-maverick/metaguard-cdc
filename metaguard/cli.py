@@ -10,12 +10,15 @@ from collections import defaultdict
 from . import __version__
 from .api import analyze, regroup
 from .config import Config
+from .sdc import load_clocks
 
 
 def _common(p):
     p.add_argument("files", nargs="+", help="Verilog/SystemVerilog source files")
     p.add_argument("-t", "--top", required=True, help="top module")
     p.add_argument("-c", "--config", help="MetaGuard YAML config (clocks, resets, inputs, waivers)")
+    p.add_argument("--sdc", help="read clocks from an SDC file (create_clock, set_clock_groups "
+                                 "-asynchronous) instead of the config's clocks section")
     p.add_argument("-D", dest="defines", action="append", default=[], help="preprocessor define")
     p.add_argument("-I", dest="incdirs", action="append", default=[], help="include directory")
     p.add_argument("-P", dest="params", action="append", default=[], metavar="NAME=VALUE",
@@ -37,6 +40,10 @@ def _params(args) -> dict:
 
 def _load(args):
     cfg = Config.load(args.config)
+    if args.sdc:
+        if cfg.clocks:
+            raise ValueError("clocks are given both in the config and with --sdc; use one")
+        cfg.clocks = load_clocks(args.sdc)
     return analyze(args.files, args.top, cfg, defines=args.defines, incdirs=args.incdirs,
                    frontend=args.frontend, params=_params(args))
 
@@ -138,7 +145,7 @@ def cmd_init(args) -> int:
     lines += [f"  {c}: {{group: {c.upper()}}}" for c in clocks] or ["  {}"]
     lines.append("resets:   # set synchronized: true if the reset is synchronized outside this block")
     lines += [f"  {r}: {{synchronized: false}}" for r in sorted(resets)] or ["  {}"]
-    # an input captured straight into a flop that feeds only a same-domain flop, D to Q,
+    # an input captured straight into a flop that feeds exactly one same-domain flop, D to Q,
     # is a 2-flop synchronizer: the designer treats that input as asynchronous
     sync_like = {}
     for f in nl.flops.values():
@@ -148,9 +155,11 @@ def cmd_init(args) -> int:
         if not (src and src.startswith("in:")):
             continue
         loads = nl.fanout(f.q)
-        if loads and all(pin == "D" and w in nl.flops and an.dom_group(w) == an.dom_group(f.uid)
-                         and len(nl.flops[w].d) == 1 and nl.direct_source(nl.flops[w].d[0]) == f.uid
-                         for w, pin in loads):
+        if len(loads) != 1 or loads[0][1] != "D" or loads[0][0] not in nl.flops:
+            continue
+        nxt = nl.flops[loads[0][0]]
+        if (an.dom_group(nxt.uid) == an.dom_group(f.uid) and len(nxt.d) == 1
+                and nl.direct_source(nxt.d[0]) == f.uid):
             sync_like.setdefault(src[3:].split("[")[0], f.name)
     lines.append("inputs:   # the clock each input is synchronous to, or 'async'")
     for port, doms in sorted(feeds.items()):
@@ -180,7 +189,7 @@ def cmd_bench(args) -> int:
         n = generate_bench(args.dir, seed=args.seed, src=args.src)
         print(f"CDC-Bench: {n} cases written to {args.dir}")
         return 0
-    out = evaluate(args.dir, formal=args.formal)
+    out = evaluate(args.dir, formal=args.formal, waivers=args.with_waivers)
     with open(os.path.join(args.dir, "results.json"), "w") as fh:
         json.dump(out, fh, indent=2)
     from .bench import format_table
@@ -232,6 +241,8 @@ def main(argv=None) -> int:
     p.add_argument("--dir", default="cdc_bench")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--formal", action="store_true")
+    p.add_argument("--with-waivers", action="store_true",
+                   help="evaluate: apply each case's documented waivers (default: ignore them)")
     p.add_argument("--src", help="folder of hand-written cases (default: the repo's examples/)")
     p.set_defaults(fn=cmd_bench)
 
