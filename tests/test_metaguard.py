@@ -726,3 +726,15 @@ def test_apply_edits_keeps_utf8(tmp_path):
     out.mkdir()
     m = apply_edits([str(f)], [{"file": str(f), "old": "wire x;", "new": "wire y;"}], str(out))
     assert Path(m[os.path.abspath(str(f))]).read_bytes().decode("utf-8").startswith("// Łukasz: 25 µs")
+
+
+@pytest.mark.parametrize("name", sorted(p.name for p in EX.iterdir() if (p / "expected.yaml").exists()))
+def test_documented_waivers_remove_only_known_false_alarms(name):
+    """With each example's own waivers applied, no labelled bug may be hidden and no
+    false alarm may remain (the waivers cover exactly the 'known_false' entries)."""
+    case = load_case(str(EX / name))
+    if case.get("frontend") == "slang" and not have_slang():
+        pytest.skip("yosys-slang plugin not installed")
+    res = analyze_case(case, keep_waivers=True)
+    s = _score(findings(res), case, rule_level=True)
+    assert s["fn"] == 0 and s["fp"] == 0, (s["missed"], s["false"])

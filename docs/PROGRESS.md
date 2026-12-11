@@ -409,7 +409,7 @@ evidence: `docs/results/cdc_auto_tool_review.md`. In short:
 - it reads the source with regular expressions, top module only, and treats every distinctly named clock as asynchronous;
 - it recognises synchronizers only by instance or register name, and its Gray-code check goes by name;
 - no RDC rules and no formal check;
-- as installed, `injector.py` and `meta_emulator.py` fail to import (non-package imports), so the CLI never re-checks its fixes;
+- in the published wheel, the fix-verification modules (`injector.py`, `meta_emulator.py`) fail to import (non-package imports), so the CLI does not re-check its fixes;
 - it publishes no accuracy figures.
 
 ```
@@ -420,8 +420,8 @@ files unchanged, + edge cases               3   37   79   0.075   0.037
 one declaration per line, parser            7   36   75   0.163   0.085
 one declaration per line, + edge cases      7   67   75   0.095   0.085
 ```
-(`PYTHONIOENCODING=utf-8`: its CLI prints emoji and crashes on the Windows console otherwise.) All 36 unmatched parser
-findings of the best case were checked against the RTL: none is a real bug. It found no labelled bug that MetaGuard
+(`PYTHONIOENCODING=utf-8`: its CLI prints emoji, which raises `UnicodeEncodeError` on the default Windows console.)
+All 36 unmatched parser findings of the best case were checked against the RTL; we found none to be a real bug. It found no labelled bug that MetaGuard
 missed. Full output: `docs/results/cdc_auto_tool_comparison.txt`.
 
 Also read: the Bedrock `cdc_snitch` documentation, the OpenCDC FOSS Hack 2026 page and its repository (`checker.py`), and
@@ -486,6 +486,38 @@ The steps of `.github/workflows/ci.yml` were run in WSL Ubuntu 24.04 on a fresh 
 
 No test needs Questa, Quartus, Vivado or a local path. Each tool is found with `shutil.which` and its tests skip
 when it is missing.
+
+## Before merging: formal re-run, labelled numbers, neutral wording (2026-12-11)
+
+**Formal on every example** (the bus-bit fix changes formal checkers). Command: a script that runs
+`analyze_case` + `check_multibit` per example:
+```
+async_fifo:                gray:u_r2w.meta=PROVEN, gray:u_w2r.meta=PROVEN
+async_fifo_binary:         gray:u_r2w.meta=FAIL, gray:u_w2r.meta=FAIL
+cdc_bugs:                  gray:m_s1=FAIL
+dpretet_async_fifo:        gray:sync_r2w.wq1_rptr=PROVEN, gray:sync_w2r.rq1_wptr=PROVEN
+fir_2clk:                  gray:u_fifo.u_r2w.meta=PROVEN, gray:u_fifo.u_w2r.meta=PROVEN
+forencich_axis_async_fifo: gray:rd_ptr_gray_sync1_reg=PROVEN, gray:wr_ptr_gray_sync1_reg=PROVEN
+forencich_eth_mac_1g:      gray:speed_sync_reg_1=FAIL, tx_fifo...rd_ptr_gray_sync1_reg=VACUOUS, rx_fifo...rd_ptr_gray_sync1_reg=VACUOUS
+zipcpu_afifo:              gray:wgray_cross=PROVEN, gray:rgray_cross=PROVEN
+(other 8 examples: no multi-bit buses)
+```
+Every result matches the existing claims: all example buses are `[n:0]`, so the fix changes none of them. The README
+now says VACUOUS for the MAC FIFO pointers instead of "could not be proven".
+
+**Labelled bench numbers.** New option `metaguard bench evaluate --with-waivers` (default unchanged: waivers ignored):
+```
+metaguard bench evaluate --dir <b>                 -> 62 cases, MetaGuard rule-level 82 6 0 0.932 1.000 0.965
+metaguard bench evaluate --dir <b> --with-waivers  -> 62 cases, documented waivers applied, 82 0 0 1.000 1.000 1.000
+CI (no slang, MAC left out), see the final CI run   -> 61 cases, 80 0 0
+```
+New test `test_documented_waivers_remove_only_known_false_alarms`: with each example's waivers, no miss and no false
+alarm. README and report section 5.1 show all three numbers with labels.
+
+**cdc-auto-tool wording** made neutral ("in the published wheel, the fix-verification modules fail to import";
+no "crash", "wrong reason" or "coincidence").
+
+`python -m ruff check .` -> All checks passed. `python -m pytest -q` -> 94 passed, 1 skipped.
 
 ## Open issues
 - The GitHub account to publish under needs confirming: `gh` is logged in as `Haseeb-maverick`, and the README uses that name.

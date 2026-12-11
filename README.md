@@ -135,8 +135,20 @@ synchronizer or reset on purpose.
 | cdc-auto-tool 5.0.3, files unchanged | 3 | 14 | 79 | 0.18 | 0.04 |
 | "Every crossing is a bug" baseline | 42 | 211 | 40 | 0.17 | 0.51 |
 
-With `--formal` the totals are the same. The cdc-auto-tool rows count its `--check` findings. Adding its
-edge-case detector adds false alarms only (37 and 67), with no further bugs found.
+The table is the full bench with waivers ignored. With `--formal` the totals are the same. The cdc-auto-tool rows
+count its `--check` findings. Adding its edge-case detector adds false alarms only (37 and 67), with no further bugs found.
+
+**Three MetaGuard numbers, measured with the same harness:**
+
+| MetaGuard on | Command | Found | False alarms | Missed |
+|---|---|---|---|---|
+| Full bench, 62 cases, waivers ignored (the score used in the comparison) | `metaguard bench evaluate` | 82 | 6 | 0 |
+| Full bench, 62 cases, documented waivers applied | `metaguard bench evaluate --with-waivers` | 82 | 0 | 0 |
+| CI bench, 61 cases: without the yosys-slang plugin the Ethernet MAC is left out | `metaguard bench evaluate`, as in CI | 80 | 0 | 0 |
+
+All 6 false alarms of the full bench are the documented, waived RECONVERGENCE findings in the Ethernet MAC, a known
+limitation. Applying the waivers removes exactly these six and hides no labelled bug; a test checks this for every
+example. The 80 / 0 / 0 in CI is lower only because the MAC, the one design with false alarms, needs slang.
 
 **Designs written by other people** are the fairer test, because most other cases were built by
 MetaGuard's own author:
@@ -166,7 +178,7 @@ Notes on these numbers:
   See the [full table](docs/results/quartus_comparison.txt).
 - **cdc-auto-tool** reads the source text with regular expressions, one top module at a time. It does not
   recognise escaped names, so it finds 2 of the 66 bugs in the mutants, which Yosys writes as flattened Verilog.
-  Its 36 unmatched findings were reviewed; none is a real bug. They are mostly stages of correct
+  Its 36 unmatched findings were reviewed, and we found none to be a real bug. They are mostly stages of correct
   synchronizers and data behind handshakes. Method, evidence and the full review:
   [cdc_auto_tool_review.md](docs/results/cdc_auto_tool_review.md).
 - **Not compared:** Vivado `report_cdc` (not installed here), Questa CDC and SpyGlass.
@@ -183,7 +195,7 @@ MetaGuard is not the first open-source CDC checker. The tools below were read or
 
 | Tool | Input | Synchronizer recognition | Reset checks | Formal | Fixes | Published accuracy | Measured here |
 |---|---|---|---|---|---|---|---|
-| [cdc-auto-tool](https://pypi.org/project/cdc-auto-tool/) 5.0.3 | Regular expressions on the source, top module only | Instances named `cdc_synchronizer`, fixed register names, or an attribute | Async reset, by reset name only | No | Inserts bridges and constraints; the CLI does not re-check them | None | 3 to 7 of 82 found |
+| [cdc-auto-tool](https://pypi.org/project/cdc-auto-tool/) 5.0.3 | Regular expressions on the source, top module only | Instances named `cdc_synchronizer`, fixed register names, or an attribute | Async reset, by reset name only | No | Inserts bridges and constraints. In the published wheel, the fix-verification modules fail to import | None | 3 to 7 of 82 found |
 | [Bedrock `cdc_snitch`](https://berkeleylab.github.io/Bedrock/_gen_md/build-tools/cdc_snitch_md.html) (LBNL) | Yosys JSON netlist | None: intentional crossings are marked with an attribute, and their design is not checked | Flops with asynchronous inputs are not checked | No | No | None | Not run |
 | [OpenCDC](https://fossunited.org/hack/fosshack26/p/6r2q817j82) ([repo](https://github.com/aashishniranjanb/OpenCDC)), FOSS Hack 2026 | Yosys JSON netlist | None yet: `checker.py` reports every direct flop-to-flop net between two clocks; README status "initial scaffold" | Listed on the hackathon page, not in the code | No | No | None | Not run |
 | [Vivado `report_cdc`](https://docs.amd.com/r/2025.2-English/ug906-vivado-design-analysis/Understanding-the-Clock-Domain-Crossings-Report-Rules) (closed source) | Vivado design | Yes: rules CDC-1 to CDC-26 | Async clear/preset synchronization (CDC-7 to CDC-9) | No | No | None | Not run (not installed) |
@@ -213,7 +225,7 @@ MetaGuard is not the first open-source CDC checker. The tools below were read or
 - **Independent bits** (INDEPENDENT_BITS) are assumed not to be combined outside the analysed design, when they leave on separate outputs.
 - **Black boxes** that drive nothing are deleted by Yosys unless marked `(* keep *)`, so crossings into them are not seen.
 - **Resets:** only asynchronous resets are checked. Data sent before a synchronized reset has released is not detected.
-- **Formal** checks skip buses driven straight from inputs. On the Ethernet MAC, the FIFO pointers could not be proven, because they only move after a whole frame.
+- **Formal** checks skip buses driven straight from inputs. On the Ethernet MAC, the FIFO pointers give VACUOUS (no conclusion): within the 24-step bound the cover check never sees them move, because they only move after a whole frame.
 - **SDC:** variables, port wildcards and generated clocks are not supported.
 - **`CDC_STABLE` assertions** miss a source change that comes and goes between two destination clock edges.
 - **Questa** needs the generated wrapper as a second top: `vsim -c tb mg_cdc_bind_<top>`.

@@ -14,7 +14,7 @@ MetaGuard, so it was read and run before any claim about MetaGuard's novelty was
 
 Paths below are inside that wheel (`cdc_auto_tool/...`).
 
-## What it actually does
+## What it does
 
 | Question | Answer, with evidence |
 |---|---|
@@ -27,11 +27,11 @@ Paths below are inside that wheel (`cdc_auto_tool/...`).
 | Gray-code check | **Name-based** (`fifo_pointer_validator.py:193-212`): a pointer counts as Gray if its name contains `gray` or it passes through `bin2gray`. Otherwise its encoding is `UNKNOWN`. No proof and no simulation. |
 | RDC | No reset-domain-crossing rules (no RDC check, reset-domain mismatch or reset-from-logic rule). The only reset check is the name-based async-reset pattern above. |
 | Formal proofs | None: no SymbiYosys or SMT solver, and no assertions. |
-| Fixes, and how they are checked | The `cdc-auto-tool` CLI (`cli.py:112-119`) runs a text-substitution auto-fixer and writes `<design>_cdc_patched.v`. **The CLI does not re-check the patched file.** `injector.verify_patch` re-runs the same regex parser, but `injector.py` and `meta_emulator.py` cannot be imported from the installed wheel: `ModuleNotFoundError: No module named 'bridge_library'` / `'cdc_parser'`, because they use non-package imports. For the same reason `cdc_auto_tool.__all__` is empty. |
-| `ifdef` handling | The preprocessor is imported as `from preprocessor import ...` (`cdc_parser.py:378`). That fails inside the package, so the raw source is used without a warning, including `ifdef FORMAL` blocks. Checked: `CDCParser._preprocess(src) == src`. |
-| Metastability emulation | A shim that drives `X` on a synchronizer input with 5 % probability per edge (`meta_emulator.py:41-69`). Not usable from the wheel (import error above). |
+| Fixes, and how they are checked | The `cdc-auto-tool` CLI (`cli.py:112-119`) runs a text-substitution auto-fixer and writes `<design>_cdc_patched.v`. The CLI does not re-check the patched file. The source has a re-check, `injector.verify_patch`, which re-runs the same regex parser. In the published wheel, the fix-verification modules fail to import: `injector.py` gives `ModuleNotFoundError: No module named 'bridge_library'` and `meta_emulator.py` gives `No module named 'cdc_parser'`, because both use non-package imports. For the same reason `cdc_auto_tool.__all__` is empty. |
+| `ifdef` handling | The preprocessor is imported as `from preprocessor import ...` (`cdc_parser.py:378`). In the published wheel that import fails and the raw source is used, with a debug-level log message only, so `ifdef FORMAL` blocks are analysed too. Checked: `CDCParser._preprocess(src) == src`. |
+| Metastability emulation | A shim that drives `X` on a synchronizer input with 5 % probability per edge (`meta_emulator.py:41-69`). In the published wheel this module fails to import (see above). |
 | Published accuracy | **None.** The PyPI text reports "62 unit tests (100% pass)" and "1 CDC crossing correctly identified in test design". It gives no precision, recall or labelled benchmark. |
-| Windows | Its CLI prints emoji and crashes on the default cp1252 console (`UnicodeEncodeError`); `PYTHONIOENCODING=utf-8` avoids that. Its HTML report writer still fails the same way. |
+| Windows | The CLI prints emoji. On the default cp1252 console this raises `UnicodeEncodeError`; `PYTHONIOENCODING=utf-8` avoids it. The HTML report is written with `write_text(html)` and no encoding (`reporter.py:240`), which raises the same error, leaving a 0-byte HTML file; the JSON report is written. The comparison below calls the library directly, so this does not affect the scores. |
 
 ## Score on CDC-Bench
 
@@ -54,7 +54,7 @@ Full output: [cdc_auto_tool_comparison.txt](cdc_auto_tool_comparison.txt).
 "One declaration per line" (`--split-decls`) rewrites `reg [7:0] a, b;` before the tool sees it. That is the tool's best
 case; the files are otherwise unchanged.
 
-**Why so low:**
+**Main reasons for these numbers:**
 - The 46 mutants are flattened Verilog written by Yosys, with escaped names such as `\u_r2w.meta `. The tool's `\w+`
   patterns do not match these names, so it finds 2 of 66 mutant bugs (both ADD_COMB).
 - On hand-written designs, a missing synchronizer is visible to it only when both registers are in the top module and are
@@ -63,12 +63,13 @@ case; the files are otherwise unchanged.
   or reset-domain mismatch.
 
 **Where it does well, or beats MetaGuard.** It found no labelled bug that MetaGuard missed (MetaGuard misses none). On
-the nandland SPI slave (best case) it reports both real issues, though with 12 false alarms. It flagged `b_tmp` in
-`reset_bugs` (the real reset-domain mismatch) and `qd` (an RDC label), but for the wrong reason. Its hierarchy resolver
-put the synchronized resets `rst_a`/`rst_b` in a domain called `clk`, the submodule's port name, so it also flags the
-correct `qa` and `qb`. Under location-level scoring, `qd` counts as a hit by coincidence.
+the nandland SPI slave (best case) it reports both real issues, though with 12 false alarms. In `reset_bugs` it reports
+`b_tmp` (labelled reset-domain mismatch) and `qd` (labelled RDC crossing). The cause it reports differs from the labelled
+one: its hierarchy resolver puts the synchronized resets `rst_a`/`rst_b` in a domain called `clk`, the submodule's port
+name, and reports them as crossings into `clk_a` and `clk_b`. For the same reason it also reports `qa` and `qb`, which
+are reset correctly. Location-level scoring counts `qd` as found, although the labelled cause is `qc` → `qd`.
 
-**Review of its unmatched findings.** None is a real bug:
+**Review of its unmatched findings.** We found none to be a real bug:
 - Third-party FIFOs and the MAC: stages of correct 2-flop synchronizers (`*_sync1_reg`, `*_sync2_reg`, `rx/tx_sync_reg_2`).
 - `uart_2clk`: synchronizer first stages `ack_m`, `err_m`, `req_m` and `rxt_m`, and handshake captures `rx_data` and
   `tx_byte`. MetaGuard `--show-info` lists all of them as SYNC_OK or MUX_SYNC.
@@ -92,5 +93,6 @@ were checked by type only: 22 are `cross_domain_feedback` with no register named
 
 MetaGuard is not the first or only open-source CDC checker. cdc-auto-tool covers ground MetaGuard does not: it inserts
 synchronizer bridges and writes XDC/SDC constraints. Its detection is regex-based, with no clock groups, no RDC rules
-and no formal check. As installed from PyPI, it does not re-check its fixes. On this benchmark it finds 3 to 7 of the
+and no formal check. In the published wheel, the fix-verification modules fail to import, so its CLI does not re-check
+its fixes. On this benchmark it finds 3 to 7 of the
 82 labelled bugs.

@@ -189,7 +189,7 @@ def cmd_bench(args) -> int:
         n = generate_bench(args.dir, seed=args.seed, src=args.src)
         print(f"CDC-Bench: {n} cases written to {args.dir}")
         return 0
-    out = evaluate(args.dir, formal=args.formal)
+    out = evaluate(args.dir, formal=args.formal, waivers=args.with_waivers)
     with open(os.path.join(args.dir, "results.json"), "w") as fh:
         json.dump(out, fh, indent=2)
     from .bench import format_table
@@ -241,6 +241,8 @@ def main(argv=None) -> int:
     p.add_argument("--dir", default="cdc_bench")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--formal", action="store_true")
+    p.add_argument("--with-waivers", action="store_true",
+                   help="evaluate: apply each case's documented waivers (default: ignore them)")
     p.add_argument("--src", help="folder of hand-written cases (default: the repo's examples/)")
     p.set_defaults(fn=cmd_bench)
 

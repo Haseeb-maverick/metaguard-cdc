@@ -31,7 +31,8 @@ These tools were read or run on 2026-12-11. Only pages that were opened are cite
   it reads the source text with regular expressions, one top module at a time. It treats every distinctly named clock as
   asynchronous. It recognises a synchronizer only as an instance named `cdc_synchronizer`, a register from a fixed list
   of names, or an attribute. Its Gray-code check is based on signal names. It has no formal check and no
-  reset-domain-crossing rules. As installed from PyPI, its CLI does not re-check its own fixes. It publishes no accuracy
+  reset-domain-crossing rules. In the published wheel, the fix-verification modules fail to import, so its CLI does
+  not re-check its own fixes. It publishes no accuracy
   figures. Section 5.3 scores it on CDC-Bench; the details are in
   [cdc_auto_tool_review.md](results/cdc_auto_tool_review.md).
 - **Bedrock `cdc_snitch`** ([documentation](https://berkeleylab.github.io/Bedrock/_gen_md/build-tools/cdc_snitch_md.html)),
@@ -146,7 +147,19 @@ CDC-Bench has 62 cases with 82 labelled bugs: 16 designs, and 46 mutants made by
 | cdc-auto-tool 5.0.3, files unchanged | 3 | 14 | 79 | 0.18 | 0.04 |
 | "Every crossing is a bug" baseline | 42 | 211 | 40 | 0.17 | 0.51 |
 
-With `--formal` the totals are the same.
+The table is the full bench with waivers ignored. With `--formal` the totals are the same.
+
+**Three MetaGuard numbers, measured with the same harness:**
+
+| MetaGuard on | Command | Found | False alarms | Missed |
+|---|---|---|---|---|
+| Full bench, 62 cases, waivers ignored (the score used in the comparison) | `metaguard bench evaluate` | 82 | 6 | 0 |
+| Full bench, 62 cases, documented waivers applied | `metaguard bench evaluate --with-waivers` | 82 | 0 | 0 |
+| CI bench, 61 cases: without the yosys-slang plugin the Ethernet MAC is left out | `metaguard bench evaluate`, as in CI | 80 | 0 | 0 |
+
+All 6 false alarms of the full bench are the documented, waived RECONVERGENCE findings in the Ethernet MAC, a known
+limitation. Applying the waivers removes exactly these six and hides no labelled bug; a test checks this for every
+example. The 80 / 0 / 0 in CI is lower only because the MAC, the one design with false alarms, needs slang.
 
 ### 5.2 Comparison with Quartus
 
@@ -176,7 +189,7 @@ first. That run is its best case.
   do not match.
 - **Hand-written and third-party designs:** best case 5 of 21 labels found, for example both issues in the SPI slave.
   It has no rules for synchronizer fan-out, duplicated synchronizers, reconvergence or reset-domain mismatch.
-- **Unmatched findings:** all 36 in the best case were checked against the RTL, and none is a real bug. Most are
+- **Unmatched findings:** all 36 in the best case were checked against the RTL, and we found none to be a real bug. Most are
   stages of correct synchronizers or data behind a handshake. One comes from a clock name that appears only in a
   comment.
 - **Where it could beat MetaGuard:** it found no labelled bug that MetaGuard missed. It does more than MetaGuard in
@@ -223,7 +236,7 @@ before the FIFO's synchronized reset had released. The design now has a ready ou
 
 - The labels were written by the MetaGuard project. Only three designs had their expected findings written down before the tool ran.
 - The mutants break the same structures that MetaGuard looks for, which favours it.
-- Quartus Design Assistant is a general checker, and cdc-auto-tool is an early regex-based tool. A mature dedicated CDC
+- Quartus Design Assistant is a general checker, and cdc-auto-tool is a regex-based tool. A mature dedicated CDC
   tool, such as Vivado `report_cdc` or Questa CDC, would be a stronger comparison.
 - The mapping of cdc-auto-tool's findings to registers was written for this comparison. A different mapping could
   change its numbers slightly. Its recall is limited mainly by what it parses, not by the mapping.

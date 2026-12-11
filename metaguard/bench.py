@@ -53,13 +53,15 @@ def load_case(d: str) -> dict:
     return case
 
 
-def analyze_case(case: dict):
+def analyze_case(case: dict, keep_waivers: bool = False):
     """Run the analysis exactly as the case's expected.yaml describes it.
 
-    Hand-written waivers are ignored: the score must measure the tool, not our waivers."""
+    Hand-written waivers are ignored by default: the score must measure the tool, not our
+    waivers. keep_waivers=True gives the result a user sees with the documented waivers."""
     d = Path(case["dir"])
     cfg = Config.load(str(d / case["config"])) if case.get("config") else Config()
-    cfg.waivers = []
+    if not keep_waivers:
+        cfg.waivers = []
     return analyze([str(d / f) for f in case["files"]], case["top"], cfg,
                    params=case.get("params"), frontend=case.get("frontend", "verilog"))
 
@@ -338,14 +340,14 @@ def naive_findings(res) -> List[tuple]:
     return sorted(out)
 
 
-def evaluate(benchdir: str, formal: bool = False) -> dict:
+def evaluate(benchdir: str, formal: bool = False, waivers: bool = False) -> dict:
     cases = []
     for d in sorted(Path(benchdir).iterdir()):
         if not (d / "expected.yaml").exists():
             continue
         case = load_case(str(d))
         try:
-            res = analyze_case(case)
+            res = analyze_case(case, keep_waivers=waivers)
             if formal:
                 from .formal import check_multibit
                 res.formal = check_multibit(res, outdir=str(d / "formal_run"))
@@ -363,7 +365,7 @@ def evaluate(benchdir: str, formal: bool = False) -> dict:
             "naive": _score(naive_findings(res), case, False),
             "raw_findings": res.summary["raw_violations"], "groups": res.summary["groups"],
         })
-    return {"cases": cases, "formal": formal, "totals": _totals(cases)}
+    return {"cases": cases, "formal": formal, "waivers": waivers, "totals": _totals(cases)}
 
 
 def _prf(tp, fp, fn):
@@ -399,7 +401,8 @@ def _totals(cases) -> dict:
 
 def format_table(out: dict) -> str:
     t = out["totals"]
-    lines = [f"CDC-Bench: {t['cases']} cases ({t['errors']} errors), formal={'on' if out['formal'] else 'off'}",
+    lines = [f"CDC-Bench: {t['cases']} cases ({t['errors']} errors), formal={'on' if out['formal'] else 'off'}"
+             + (", documented waivers applied" if out.get("waivers") else ""),
              f"{'metric':<22}{'TP':>5}{'FP':>5}{'FN':>5}{'prec':>8}{'recall':>8}{'F1':>7}"]
     for key, label in (("rule", "MetaGuard rule-level"), ("location", "MetaGuard location"),
                        ("naive", "naive baseline (loc.)")):
