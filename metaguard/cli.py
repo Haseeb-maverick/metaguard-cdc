@@ -83,7 +83,7 @@ def cmd_analyze(args) -> int:
         n = generate(res, path)
         print(f"wrote {n} simulation assertion(s) to {path}")
     write_json(res, os.path.join(args.out, "report.json"))
-    write_html(res, os.path.join(args.out, "report.html"))
+    write_html(res, os.path.join(args.out, "report.html"), expand_first=args.expand)
     print(text_summary(res, show_info=args.show_info))
     print(f"reports: {os.path.join(args.out, 'report.html')}  {os.path.join(args.out, 'report.json')}")
     s = res.summary
@@ -215,6 +215,8 @@ def main(argv=None) -> int:
                    help="apply LLM edits to copies and re-run analysis to accept/reject them")
     p.add_argument("--fail-on", choices=["error", "warning", "never"], default="error")
     p.add_argument("--show-info", action="store_true", help="also list recognised safe structures")
+    p.add_argument("--expand", action="store_true",
+                   help="open the first error finding in the HTML report")
     p.set_defaults(fn=cmd_analyze)
 
     p = sub.add_parser("inject", help="write a metastability-injected netlist for simulation")

@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/img/banner.svg" alt="MetaGuard: open-source CDC/RDC verification for Verilog and SystemVerilog, by Syed Haseeb Ahmed" width="100%"></p>
+
 # MetaGuard: open-source CDC/RDC verification for Verilog/SystemVerilog
 
 Author: Syed Haseeb Ahmed ([@Haseeb-maverick](https://github.com/Haseeb-maverick)), NED University of Engineering & Technology

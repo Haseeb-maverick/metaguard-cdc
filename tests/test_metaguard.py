@@ -20,6 +20,7 @@ from metaguard.config import Config  # noqa: E402
 from metaguard.yosys import have_slang  # noqa: E402
 from metaguard.explain import (apply_edits, llm_explain, make_llm, offline_explain,  # noqa: E402
                                parse_json_answer, validate_edits)
+from metaguard.report import domain_label, text_summary, write_html  # noqa: E402
 
 EX = ROOT / "examples"
 HAVE_SBY = shutil.which("sby") is not None and any(
@@ -49,6 +50,37 @@ def test_examples_match_ground_truth(name):
     # false positives must be exactly the documented ones ('known_false', normally empty)
     known = sorted(k["dst"] for k in case.get("known_false", []))
     assert sorted(f.split(":", 1)[1] for f in s["false"]) == known, f"false positives {s['false']}"
+
+
+@pytest.mark.parametrize("name", sorted(p.name for p in EX.iterdir() if (p / "expected.yaml").exists()))
+def test_reports_never_print_none(name, tmp_path):
+    """A missing domain must be resolved or named ('multiple', 'in B'), never printed as None."""
+    import re
+    _, res = run_case(name)
+    for g in res.groups:
+        if g.severity != "INFO" and not g.waived:
+            g.explanation = offline_explain(g)
+    write_html(res, str(tmp_path / "r.html"), expand_first=True)
+    page = (tmp_path / "r.html").read_text(encoding="utf-8")
+    text = re.sub(r"<[^>]+>", " ", page[page.index("<body>"):])
+    assert "None" not in text
+    assert "None" not in text_summary(res, show_info=True)
+
+
+def test_reconvergence_shows_source_domain(tmp_path):
+    _, res = run_case("reconvergence")
+    g = next(g for g in res.groups if g.rule == "RECONVERGENCE")
+    assert g.src_domain is None                    # no single source domain in the data ...
+    assert domain_label(res, g) == "A \u2192 B"     # ... so it is resolved from the members
+    _, res = run_case("cdc_bugs")
+    labels = {domain_label(res, g) for g in res.groups}
+    assert "async:ext_async \u2192 B" in labels
+    write_html(res, str(tmp_path / "r.html"), expand_first=True)
+    page = (tmp_path / "r.html").read_text(encoding="utf-8")
+    assert page.count("' open>") == 1
+    first_err = next(g for g in res.groups if g.severity == "ERROR" and not g.waived)
+    assert f"data-sev='ERROR' open><summary><span class='sev' style='background:#c62828'>ERROR</span> " \
+           f"<b>#{first_err.gid}</b>" in page
 
 
 def test_clean_designs_have_no_errors():
