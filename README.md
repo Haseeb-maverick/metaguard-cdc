@@ -1,10 +1,14 @@
-# MetaGuard
+# MetaGuard: open-source CDC/RDC verification for Verilog/SystemVerilog
 
-[![ci](https://github.com/Haseeb-maverick/metaguard/actions/workflows/ci.yml/badge.svg)](https://github.com/Haseeb-maverick/metaguard/actions/workflows/ci.yml)
+Author: Syed Haseeb Ahmed ([@Haseeb-maverick](https://github.com/Haseeb-maverick)), NED University of Engineering & Technology
+
+[![ci](https://github.com/Haseeb-maverick/metaguard-cdc/actions/workflows/ci.yml/badge.svg)](https://github.com/Haseeb-maverick/metaguard-cdc/actions/workflows/ci.yml)
 
 MetaGuard finds **clock-domain-crossing (CDC)** and **reset-domain-crossing (RDC)** bugs in
 Verilog and SystemVerilog. These bugs pass ordinary simulation and fail at random in hardware.
 It uses only free tools.
+
+**On CDC-Bench (62 cases, 82 labelled bugs): 82 found, 6 false alarms, 0 missed** ([results](#results)).
 
 ![MetaGuard HTML report for the cdc_bugs example](docs/img/report.png)
 
@@ -27,7 +31,7 @@ Ubuntu 24.04 or WSL:
 
 ```bash
 sudo apt install yosys iverilog
-git clone https://github.com/Haseeb-maverick/metaguard && cd metaguard
+git clone https://github.com/Haseeb-maverick/metaguard-cdc && cd metaguard-cdc
 python3 -m venv .venv && . .venv/bin/activate && pip install -e .
 
 metaguard analyze examples/cdc_bugs/cdc_bugs.v -t cdc_bugs -c examples/cdc_bugs/metaguard.yaml -o out
@@ -126,6 +130,21 @@ Safe structures (SYNC_OK, MUX_SYNC, FIFO_SYNC, RESET_SYNC_OK and others) are lis
 CDC-Bench has 62 cases with 82 labelled bugs: 16 designs, plus 46 mutants made by breaking a correct
 synchronizer or reset on purpose.
 
+**Headline, full bench (62 cases, waivers ignored): 82 found, 6 false alarms, 0 missed.**
+Command: `metaguard bench evaluate`. This is the number used in every comparison below.
+
+Underneath, from the same harness:
+
+| MetaGuard on | Command | Found | False alarms | Missed |
+|---|---|---|---|---|
+| Full bench, documented waivers applied | `metaguard bench evaluate --with-waivers` | 82 | 0 | 0 |
+| CI bench, 61 cases: the Ethernet MAC is left out because it needs the yosys-slang plugin | `metaguard bench evaluate`, as run in CI | 80 | 0 | 0 |
+
+All 6 false alarms of the headline are the documented RECONVERGENCE findings in the Ethernet MAC, a known
+limitation that is waived in its config. Applying the waivers removes exactly these six and hides no labelled bug;
+a test checks this for every example. The CI bench has no false alarms only because the MAC, the one design that has
+any, is not in it.
+
 | Location-level score | Found | False alarms | Missed | Precision | Recall |
 |---|---|---|---|---|---|
 | **MetaGuard** | 82 | 6 | 0 | 0.93 | 1.00 |
@@ -135,20 +154,8 @@ synchronizer or reset on purpose.
 | cdc-auto-tool 5.0.3, files unchanged | 3 | 14 | 79 | 0.18 | 0.04 |
 | "Every crossing is a bug" baseline | 42 | 211 | 40 | 0.17 | 0.51 |
 
-The table is the full bench with waivers ignored. With `--formal` the totals are the same. The cdc-auto-tool rows
+Comparison, full bench with waivers ignored. With `--formal` the totals are the same. The cdc-auto-tool rows
 count its `--check` findings. Adding its edge-case detector adds false alarms only (37 and 67), with no further bugs found.
-
-**Three MetaGuard numbers, measured with the same harness:**
-
-| MetaGuard on | Command | Found | False alarms | Missed |
-|---|---|---|---|---|
-| Full bench, 62 cases, waivers ignored (the score used in the comparison) | `metaguard bench evaluate` | 82 | 6 | 0 |
-| Full bench, 62 cases, documented waivers applied | `metaguard bench evaluate --with-waivers` | 82 | 0 | 0 |
-| CI bench, 61 cases: without the yosys-slang plugin the Ethernet MAC is left out | `metaguard bench evaluate`, as in CI | 80 | 0 | 0 |
-
-All 6 false alarms of the full bench are the documented, waived RECONVERGENCE findings in the Ethernet MAC, a known
-limitation. Applying the waivers removes exactly these six and hides no labelled bug; a test checks this for every
-example. The 80 / 0 / 0 in CI is lower only because the MAC, the one design with false alarms, needs slang.
 
 **Designs written by other people** are the fairer test, because most other cases were built by
 MetaGuard's own author:
@@ -225,7 +232,7 @@ MetaGuard is not the first open-source CDC checker. The tools below were read or
 - **Independent bits** (INDEPENDENT_BITS) are assumed not to be combined outside the analysed design, when they leave on separate outputs.
 - **Black boxes** that drive nothing are deleted by Yosys unless marked `(* keep *)`, so crossings into them are not seen.
 - **Resets:** only asynchronous resets are checked. Data sent before a synchronized reset has released is not detected.
-- **Formal** checks skip buses driven straight from inputs. On the Ethernet MAC, the FIFO pointers give VACUOUS (no conclusion): within the 24-step bound the cover check never sees them move, because they only move after a whole frame.
+- **Formal** checks skip buses driven straight from inputs. On the Ethernet MAC, the FIFO pointers give VACUOUS (no conclusion): within the bound (`--formal-depth`, 30 steps by default, 24 in the benchmark) the cover check never sees them move, because they only move after a whole frame.
 - **SDC:** variables, port wildcards and generated clocks are not supported.
 - **`CDC_STABLE` assertions** miss a source change that comes and goes between two destination clock edges.
 - **Questa** needs the generated wrapper as a second top: `vsim -c tb mg_cdc_bind_<top>`.
@@ -238,9 +245,9 @@ MetaGuard is not the first open-source CDC checker. The tools below were read or
 ```bibtex
 @software{metaguard,
   title  = {MetaGuard: open-source CDC and RDC verification for Verilog},
-  author = {{MetaGuard contributors}},
+  author = {Ahmed, Syed Haseeb},
   year   = {2026},
-  url    = {https://github.com/Haseeb-maverick/metaguard}
+  url    = {https://github.com/Haseeb-maverick/metaguard-cdc}
 }
 ```
 

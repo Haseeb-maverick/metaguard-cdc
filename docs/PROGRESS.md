@@ -9,7 +9,8 @@ Machine: Windows 11 Home (10.0.26300), Git Bash. Not Ubuntu: commands below are 
 Git Bash with the OSS CAD Suite and the Python `Scripts` folder put on `PATH`:
 
 ```bash
-export PATH="/c/Users/<user>/AppData/Local/Programs/Python/Python311/Scripts:/c/Users/<user>/AppData/Local/Programs/Python/Python311:/c/oss-cad-suite/bin:/c/oss-cad-suite/lib:$PATH"
+PY="$LOCALAPPDATA/Programs/Python/Python311"   # your Python install folder
+export PATH="$PY/Scripts:$PY:/c/oss-cad-suite/bin:/c/oss-cad-suite/lib:$PATH"
 ```
 
 | Tool | Version (command: `<tool> --version` / `-V`) | Location |
@@ -131,11 +132,11 @@ library is now relative to the run directory.
 
 ## Step 3a — Bugs found while pointing MetaGuard at the user's designs (2026-11-27)
 
-The user's UART lives in `Downloads/UART_QuestaSim OELFINAL/...` (spaces in the path).
+The user's UART lives in a folder whose name contains spaces (`UART_QuestaSim OELFINAL/...`).
 
 1. **Paths with spaces broke every Yosys call** (MetaGuard bug).
    `metaguard init ".../UART_QuestaSim OELFINAL/.../baud_gen.sv" ...` ->
-   ``ERROR: File `C:\Users\<user>\Downloads\UART_QuestaSim' not found or is a directory``.
+   ``ERROR: File `C:\Users\<user>\...\UART_QuestaSim' not found or is a directory``.
    Paths were pasted unquoted into the Yosys script. Fix: `yosys.ys_path()` quotes every path
    (read_verilog/read_slang/read_json/write_json/write_verilog in yosys.py, bench.py,
    formal.py, metainject.py); include dirs use `-I "<dir>"` (a quoted `"-I<dir>"` token is
@@ -520,7 +521,7 @@ no "crash", "wrong reason" or "coincidence").
 `python -m ruff check .` -> All checks passed. `python -m pytest -q` -> 94 passed, 1 skipped.
 
 ## Open issues
-- The GitHub account to publish under needs confirming: `gh` is logged in as `Haseeb-maverick`, and the README uses that name.
+- Publishing (creating the GitHub repository, pushing, the first real Actions run) is left to the user.
 - No comparison with a mature dedicated CDC tool (Vivado not installed). cdc-auto-tool was compared.
 - On the Ethernet MAC, the formal check of the FIFO pointers is inconclusive.
 - Review findings K1 to K9 in `docs/KNOWN_ISSUES.md`.

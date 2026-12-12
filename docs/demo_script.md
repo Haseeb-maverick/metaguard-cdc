@@ -5,7 +5,8 @@ Run everything in Git Bash from the repository folder. Rehearse once beforehand.
 **Setup, before the audience arrives:**
 
 ```bash
-export PATH="/c/Users/<user>/AppData/Local/Programs/Python/Python311/Scripts:/c/Users/<user>/AppData/Local/Programs/Python/Python311:/c/oss-cad-suite/bin:/c/oss-cad-suite/lib:$PATH"
+PY="$LOCALAPPDATA/Programs/Python/Python311"   # your Python install folder
+export PATH="$PY/Scripts:$PY:/c/oss-cad-suite/bin:/c/oss-cad-suite/lib:$PATH"
 ```
 
 ## 0:00 The problem

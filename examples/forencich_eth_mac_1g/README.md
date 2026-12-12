@@ -4,7 +4,8 @@
 design in the suite.
 
 - Source: https://github.com/alexforencich/verilog-ethernet, `rtl/` and `lib/axis/rtl/`, commit `77320a9471d19c7dd383914bc049e02d9f4f1ffb`
-- Licence: MIT (`COPYING`)
+- Licence: MIT (`COPYING`, identical to upstream, and the notice in each file header)
+- `tb_frame_fifo.v` is not from upstream: it was written for MetaGuard (MIT, like the rest of this repository)
 
 It needs `--frontend slang`: Yosys's own Verilog frontend does not finish evaluating the CRC
 generator functions in `lfsr.v`.

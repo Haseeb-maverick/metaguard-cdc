@@ -10,3 +10,43 @@ transcript
 work/
 mg_work/
 modelsim.ini
+# never publish: secrets, local environments, waveforms, tool logs
+.env
+.env.*
+.venv/
+venv/
+.ruff_cache/
+*.vcd
+*.fst
+*.ghw
+*.log
+# Python build output and tool caches
+*.py[cod]
+build/
+dist/
+.mypy_cache/
+.coverage
+htmlcov/
+# MetaGuard / EDA scratch: formal runs, sby work dirs, simulator builds
+formal_run/
+mg_formal_*/
+mg_fix_*/
+*.vvp
+obj_dir/
+sim_build/
+*.rpt
+db/
+incremental_db/
+output_files/
+# stray archives, backups, editor and OS files
+*.zip
+*.tar.gz
+*.bak
+*.orig
+*~
+*.swp
+*.swo
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
