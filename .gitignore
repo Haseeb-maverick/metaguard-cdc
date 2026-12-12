@@ -50,3 +50,10 @@ output_files/
 .idea/
 .DS_Store
 Thumbs.db
+
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+.metaguard_tmp/
