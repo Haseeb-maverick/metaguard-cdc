@@ -12,6 +12,8 @@ It uses only free tools.
 
 ![MetaGuard HTML report for the cdc_bugs example](docs/img/report.png)
 
+<sub>Regenerate with `python scripts/screenshot_report.py` (needs Yosys and Chrome or Edge).</sub>
+
 | Stage | What it does | Engine |
 |---|---|---|
 | Structural analysis | Infers clock and reset domains, recognises synchronizers, flags unsafe crossings | Yosys netlist + Python |
@@ -78,7 +80,8 @@ metaguard analyze my_design.v -t my_top -c cfg.yaml --llm anthropic --validate-f
 metaguard bench generate --dir cdc_bench && metaguard bench evaluate --dir cdc_bench --formal
 ```
 
-Also: `-D DEF`, `-I dir`, `-P PARAM=VALUE`, `--fail-on error|warning|never`, `--show-info`.
+Also: `-D DEF`, `-I dir`, `-P PARAM=VALUE`, `--fail-on error|warning|never`, `--show-info`,
+`--expand` (open the first error in the HTML report).
 
 ## Configuration
 
